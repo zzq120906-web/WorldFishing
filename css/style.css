@@ -1,0 +1,393 @@
+/* ============================================================
+   世界海钓 · 界面样式
+   ============================================================ */
+:root{
+  --gold:#d8b26a;
+  --gold-dim:#8c7440;
+  --ink:#e8eef4;
+  --ink-dim:#93a3b3;
+  --panel:rgba(11,16,22,.86);
+  --panel-2:rgba(18,25,34,.9);
+  --line:rgba(216,178,106,.28);
+  --danger:#e0564a;
+  --ok:#57c98b;
+}
+
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{width:100%;height:100%;overflow:hidden;background:#05080b;}
+body{
+  font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",-apple-system,sans-serif;
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+  cursor:default;
+}
+canvas#game{display:block;width:100vw;height:100vh;}
+
+#ui{position:fixed;inset:0;pointer-events:none;}
+#ui button,#ui input,#ui .screen,#ui .clickable{pointer-events:auto;}
+
+/* ---------- HUD ---------- */
+#hud{position:absolute;inset:0;pointer-events:none;}
+.hud-top{
+  position:absolute;top:0;left:0;right:0;
+  display:flex;justify-content:space-between;align-items:flex-start;
+  padding:26px 34px;
+  background:linear-gradient(180deg,rgba(4,7,10,.62),rgba(4,7,10,0));
+}
+.region-name{
+  font-family:"Songti SC","Source Han Serif SC",Georgia,serif;
+  font-size:26px;letter-spacing:3px;font-weight:600;
+  text-shadow:0 2px 18px rgba(0,0,0,.9);
+}
+.region-sub{margin-top:5px;font-size:12px;letter-spacing:2.4px;color:var(--ink-dim);text-shadow:0 2px 10px #000;}
+.hud-right{display:flex;gap:10px;align-items:center;}
+.stat{
+  min-width:86px;padding:8px 14px;text-align:right;
+  background:rgba(8,12,17,.62);border:1px solid rgba(255,255,255,.09);
+  border-radius:2px;backdrop-filter:blur(8px);
+}
+.stat span{display:block;font-size:10px;letter-spacing:2px;color:var(--ink-dim);}
+.stat b{display:block;font-size:17px;font-weight:600;letter-spacing:1px;font-variant-numeric:tabular-nums;}
+.stat.coins b{color:var(--gold);}
+
+/* ---------- 准星 ---------- */
+#reticle{
+  position:absolute;left:50%;top:54%;width:26px;height:26px;
+  transform:translate(-50%,-50%);opacity:.55;transition:opacity .2s;
+}
+#reticle span{
+  position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;
+  border:1px solid rgba(255,255,255,.85);border-radius:50%;
+  box-shadow:0 0 8px rgba(0,0,0,.8);
+}
+#reticle::before,#reticle::after{
+  content:"";position:absolute;left:50%;top:50%;background:rgba(255,255,255,.5);
+}
+#reticle::before{width:1px;height:26px;margin:-13px 0 0 -0.5px;}
+#reticle::after{height:1px;width:26px;margin:-0.5px 0 0 -13px;}
+
+/* ---------- 提示与力度条 ---------- */
+#castHint,#strikeHint{
+  position:absolute;left:50%;transform:translateX(-50%);
+  padding:9px 20px;font-size:13px;letter-spacing:1.6px;
+  background:rgba(6,10,14,.55);border:1px solid rgba(255,255,255,.1);
+  border-radius:2px;backdrop-filter:blur(6px);
+  opacity:0;transition:opacity .25s;white-space:nowrap;
+}
+#castHint{top:66%;}
+#strikeHint{top:60%;font-size:16px;color:#ffe6a8;border-color:rgba(216,178,106,.6);
+  box-shadow:0 0 30px rgba(216,178,106,.25);animation:pulse 1s infinite;}
+@keyframes pulse{0%,100%{transform:translateX(-50%) scale(1);}50%{transform:translateX(-50%) scale(1.04);}}
+kbd{
+  display:inline-block;padding:1px 6px;margin:0 2px;font-size:11px;
+  border:1px solid rgba(255,255,255,.3);border-radius:2px;background:rgba(255,255,255,.07);
+}
+
+#powerWrap{position:absolute;left:50%;bottom:130px;transform:translateX(-50%);width:300px;opacity:0;transition:opacity .2s;}
+#powerBar{height:6px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);overflow:hidden;}
+#powerFill{height:100%;width:0;background:linear-gradient(90deg,#5f8f74,#d8b26a,#e07a4a);transition:width .05s linear;}
+.pw-label{margin-top:7px;text-align:center;font-size:11px;letter-spacing:3px;color:var(--ink-dim);}
+
+/* ---------- 搏鱼面板 ---------- */
+#fightPanel{
+  position:absolute;left:50%;bottom:112px;transform:translateX(-50%) translateY(14px);
+  width:420px;padding:18px 22px 16px;
+  background:var(--panel);border:1px solid var(--line);border-radius:3px;
+  backdrop-filter:blur(10px);box-shadow:0 20px 60px rgba(0,0,0,.6);
+  opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;
+}
+#fightPanel.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.fight-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;}
+#fightName{font-family:"Songti SC",Georgia,serif;font-size:19px;letter-spacing:2px;}
+#fightWt{font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums;}
+.bar-wrap{margin-bottom:11px;}
+.bar-label{font-size:10px;letter-spacing:2px;color:var(--ink-dim);margin-bottom:5px;}
+.bar{height:9px;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.12);position:relative;overflow:hidden;}
+.bar .fill{height:100%;width:0;transition:width .08s linear;}
+.tensionBar .fill{background:linear-gradient(90deg,#3f9c6b,#c9c04a 55%,#e0564a 92%);width:0;}
+.tensionBar .mark{position:absolute;top:0;bottom:0;left:82%;width:1px;background:rgba(255,255,255,.35);}
+.bar .prog{background:linear-gradient(90deg,#2f6f9c,#5fc0e0);}
+.fight-tip{font-size:11px;color:var(--ink-dim);letter-spacing:1px;text-align:center;margin-top:8px;}
+
+/* ---------- 底部条 ---------- */
+#bottomBar{
+  position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;
+  padding:20px 30px 22px;
+  background:linear-gradient(0deg,rgba(4,7,10,.72),rgba(4,7,10,0));
+  pointer-events:none;
+}
+.gear{display:flex;gap:10px;pointer-events:none;}
+.gear-item{
+  display:flex;align-items:center;gap:9px;padding:8px 14px 8px 8px;
+  background:rgba(8,12,17,.6);border:1px solid rgba(255,255,255,.08);border-radius:2px;
+}
+.gear-item i{
+  display:grid;place-items:center;width:26px;height:26px;font-style:normal;font-size:12px;
+  color:var(--gold);border:1px solid var(--line);border-radius:2px;
+}
+.gear-item span{font-size:12px;letter-spacing:1px;color:#cfd9e2;}
+.btns{display:flex;gap:8px;pointer-events:auto;}
+.btn{
+  padding:10px 16px;font-size:12px;letter-spacing:1.4px;color:#cfd9e2;cursor:pointer;
+  background:rgba(10,15,21,.72);border:1px solid rgba(255,255,255,.1);border-radius:2px;
+  font-family:inherit;transition:all .16s;
+}
+.btn b{color:var(--gold);font-weight:600;margin-right:6px;font-size:10px;}
+.btn:hover{background:rgba(28,38,50,.9);border-color:var(--line);color:#fff;}
+.btn.ghost{opacity:.7;}
+
+/* ---------- Toast ---------- */
+#toast{
+  position:absolute;left:50%;top:22%;transform:translateX(-50%) translateY(-8px);
+  padding:12px 26px;font-size:13px;letter-spacing:1.6px;
+  background:rgba(10,15,21,.92);border:1px solid var(--line);border-radius:2px;
+  opacity:0;transition:opacity .3s,transform .3s;white-space:nowrap;pointer-events:none;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+/* ---------- 通用弹层 ---------- */
+.screen{
+  position:absolute;inset:0;display:none;place-items:center;
+  background:rgba(3,6,9,.78);backdrop-filter:blur(14px);
+  pointer-events:auto;z-index:10;
+}
+.screen.show{display:grid;}
+.panel{
+  width:min(1100px,92vw);max-height:86vh;display:flex;flex-direction:column;
+  background:var(--panel);border:1px solid var(--line);border-radius:3px;
+  box-shadow:0 40px 120px rgba(0,0,0,.8);overflow:hidden;
+}
+.panel.wide{width:min(1180px,94vw);}
+.panel.narrow{width:min(520px,92vw);}
+.panel-head{
+  display:flex;align-items:center;gap:22px;padding:20px 26px;
+  border-bottom:1px solid rgba(255,255,255,.07);
+}
+.panel-head h2{
+  font-family:"Songti SC",Georgia,serif;font-size:22px;letter-spacing:4px;font-weight:600;
+}
+.close{
+  margin-left:auto;width:34px;height:34px;font-size:20px;line-height:1;color:var(--ink-dim);
+  background:transparent;border:1px solid rgba(255,255,255,.12);border-radius:2px;cursor:pointer;
+}
+.close:hover{color:#fff;border-color:var(--line);}
+.tabs{display:flex;gap:6px;margin-left:8px;}
+.tab{
+  padding:7px 18px;font-size:12px;letter-spacing:2px;color:var(--ink-dim);cursor:pointer;
+  background:transparent;border:1px solid rgba(255,255,255,.1);border-radius:2px;font-family:inherit;
+}
+.tab.active{color:#0a0d11;background:var(--gold);border-color:var(--gold);font-weight:600;}
+.rd-empty{padding:40px 24px;text-align:center;color:var(--ink-dim);font-size:13px;letter-spacing:1.6px;}
+
+/* ---------- 开场 ---------- */
+#intro{background:radial-gradient(ellipse at 50% 40%,rgba(24,40,58,.92),rgba(3,6,9,.97));}
+.intro-inner{text-align:center;max-width:620px;padding:0 24px;}
+.kicker{font-size:11px;letter-spacing:9px;color:var(--gold-dim);margin-bottom:18px;}
+.intro-inner h1{
+  font-family:"Songti SC","Source Han Serif SC",Georgia,serif;
+  font-size:clamp(46px,7vw,76px);letter-spacing:14px;font-weight:500;
+  background:linear-gradient(180deg,#fff 20%,#cfd8e2 60%,#8c9aa8);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  text-indent:14px;
+}
+.lead{margin-top:22px;font-size:14px;line-height:2.1;color:#a9b8c6;letter-spacing:1.4px;}
+.intro-stats{display:flex;justify-content:center;gap:48px;margin:38px 0 34px;}
+.intro-stats div{display:flex;flex-direction:column;gap:6px;}
+.intro-stats b{font-family:Georgia,serif;font-size:30px;color:var(--gold);font-weight:400;}
+.intro-stats span{font-size:11px;letter-spacing:3px;color:var(--ink-dim);}
+.big-btn{
+  padding:15px 54px;font-size:14px;letter-spacing:6px;color:#0a0d11;font-weight:600;cursor:pointer;
+  background:linear-gradient(180deg,#e8cd94,#c9a35c);border:none;border-radius:2px;
+  font-family:inherit;transition:transform .16s,box-shadow .16s;text-indent:6px;
+}
+.big-btn:hover{transform:translateY(-1px);box-shadow:0 14px 40px rgba(216,178,106,.3);}
+.hint{margin-top:22px;font-size:11px;color:#6c7c8c;letter-spacing:1.4px;}
+
+/* ---------- 地图 ---------- */
+.map-wrap{position:relative;flex:1;min-height:300px;overflow:hidden;background:#050a10;}
+#mapCanvas{width:100%;height:100%;display:block;}
+#mapPins{position:absolute;inset:0;}
+.pin{
+  position:absolute;transform:translate(-50%,-50%);cursor:pointer;
+  width:16px;height:16px;border-radius:50%;
+  background:rgba(216,178,106,.28);border:1px solid var(--gold);
+  box-shadow:0 0 0 0 rgba(216,178,106,.5);transition:all .2s;
+}
+.pin::after{
+  content:attr(data-name);position:absolute;left:22px;top:-4px;white-space:nowrap;
+  font-size:11px;letter-spacing:1.6px;color:#dfe8f0;text-shadow:0 2px 8px #000;
+  padding:3px 7px;background:rgba(5,9,13,.72);border:1px solid rgba(255,255,255,.08);
+  opacity:.9;
+}
+.pin.locked{background:rgba(120,130,140,.18);border-color:rgba(180,190,200,.35);}
+.pin.flip::after{left:auto;right:22px;}
+.pin.locked::after{color:#8d9aa6;}
+.pin.active{box-shadow:0 0 0 8px rgba(216,178,106,.12);background:var(--gold);}
+.pin:hover{transform:translate(-50%,-50%) scale(1.25);}
+.pin.here::before{
+  content:"当前";position:absolute;left:-30px;top:-2px;font-size:10px;letter-spacing:1px;color:var(--ok);
+}
+
+.region-detail{padding:18px 26px;border-top:1px solid rgba(255,255,255,.07);min-height:112px;}
+.rd-main{display:flex;gap:36px;align-items:flex-start;flex-wrap:wrap;}
+.rd-info{flex:1;min-width:240px;}
+.rd-title{font-family:"Songti SC",Georgia,serif;font-size:19px;letter-spacing:2px;margin-bottom:8px;}
+.rd-desc{font-size:12.5px;line-height:1.9;color:#a4b3c1;letter-spacing:1px;max-width:620px;}
+.rd-meta{display:flex;gap:26px;margin-top:14px;flex-wrap:wrap;}
+.rd-meta div{font-size:11px;letter-spacing:1.4px;color:var(--ink-dim);}
+.rd-meta b{display:block;margin-top:4px;font-size:14px;color:#dfe8f0;letter-spacing:1px;}
+.rd-act{min-width:190px;text-align:right;}
+.rd-species{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;margin-bottom:12px;max-width:260px;}
+.chip{padding:3px 8px;font-size:10.5px;letter-spacing:1px;border:1px solid rgba(255,255,255,.12);border-radius:2px;color:#b8c6d2;}
+
+/* ---------- 商店 ---------- */
+.shop-body{display:flex;flex:1;min-height:0;}
+.shop-list{
+  flex:1;padding:16px;overflow-y:auto;display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(268px,1fr));gap:12px;align-content:start;
+}
+.shop-side{
+  width:230px;padding:20px;border-left:1px solid rgba(255,255,255,.07);
+  display:flex;flex-direction:column;gap:14px;
+}
+.wallet{font-size:12px;letter-spacing:2px;color:var(--ink-dim);}
+.wallet b{display:block;margin-top:6px;font-size:24px;color:var(--gold);font-weight:600;}
+.side-note{font-size:11.5px;line-height:1.9;color:#8d9caa;letter-spacing:1px;}
+.card{
+  padding:14px 16px;background:var(--panel-2);border:1px solid rgba(255,255,255,.08);
+  border-radius:2px;transition:border-color .16s,transform .16s;
+}
+.card:hover{border-color:var(--line);transform:translateY(-1px);}
+.card.owned{border-color:rgba(87,201,139,.35);}
+.card.equipped{border-color:var(--gold);background:rgba(216,178,106,.08);}
+.card-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
+.card h3{font-size:14.5px;letter-spacing:1.4px;font-weight:600;}
+.card .price{font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.card .desc{margin-top:8px;font-size:11.5px;line-height:1.8;color:#8d9caa;letter-spacing:.8px;min-height:34px;}
+.stats{display:flex;gap:14px;margin-top:10px;flex-wrap:wrap;}
+.stats div{font-size:10.5px;letter-spacing:1px;color:var(--ink-dim);}
+.stats b{display:block;margin-top:2px;font-size:13px;color:#dfe8f0;font-weight:600;}
+.card-act{margin-top:12px;display:flex;gap:8px;}
+.mini-btn{
+  flex:1;padding:7px;font-size:11.5px;letter-spacing:1.6px;cursor:pointer;font-family:inherit;
+  background:rgba(255,255,255,.06);color:#cfd9e2;border:1px solid rgba(255,255,255,.12);border-radius:2px;
+  transition:all .15s;
+}
+.mini-btn:hover{background:rgba(216,178,106,.16);border-color:var(--line);color:#fff;}
+.mini-btn.primary{background:var(--gold);color:#0a0d11;border-color:var(--gold);font-weight:600;}
+.mini-btn:disabled{opacity:.35;cursor:not-allowed;}
+
+/* ---------- 图鉴 ---------- */
+.cod-filters{display:flex;gap:6px;flex-wrap:wrap;}
+.f-btn{
+  padding:5px 11px;font-size:11px;letter-spacing:1.2px;color:var(--ink-dim);cursor:pointer;
+  background:transparent;border:1px solid rgba(255,255,255,.1);border-radius:2px;font-family:inherit;
+}
+.f-btn.active{color:#0a0d11;background:#cfd8e2;border-color:#cfd8e2;}
+.codex-body{display:flex;flex:1;min-height:0;}
+.codex-grid{
+  flex:1;padding:16px;overflow-y:auto;display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;align-content:start;
+}
+.cx{
+  position:relative;height:126px;border:1px solid rgba(255,255,255,.08);
+  background:linear-gradient(180deg,rgba(22,30,40,.9),rgba(10,14,19,.9));border-radius:2px;
+  cursor:pointer;overflow:hidden;transition:all .16s;
+}
+.cx:hover{border-color:var(--line);transform:translateY(-2px);}
+.cx canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;}
+.cx::after{
+  content:'';position:absolute;left:0;right:0;bottom:0;height:38px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(6,9,13,0),rgba(6,9,13,.85));
+}
+.cx .nm{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:11.5px;letter-spacing:1.2px;z-index:2;}
+.cx .rk{position:absolute;top:6px;left:7px;font-size:9.5px;letter-spacing:1px;z-index:2;}
+.cx .cnt{position:absolute;top:6px;right:7px;font-size:9.5px;color:#8d9caa;z-index:2;}
+.cx.locked canvas{filter:brightness(0) opacity(.55);}
+.cx.locked .nm{color:#7b8894;}
+.cx.sel{border-color:var(--gold);box-shadow:0 0 0 1px rgba(216,178,106,.4) inset;}
+.codex-side{
+  width:396px;padding:20px;border-left:1px solid rgba(255,255,255,.07);overflow-y:auto;
+}
+.cod-detail canvas{width:100%;height:170px;display:block;margin-bottom:12px;}
+.cod-name{font-family:"Songti SC",Georgia,serif;font-size:20px;letter-spacing:2px;}
+.cod-latin{font-size:10.5px;letter-spacing:1.6px;color:#7d8b98;margin-top:4px;text-transform:uppercase;}
+.cod-rk{display:inline-block;margin-top:10px;padding:3px 10px;font-size:10.5px;letter-spacing:1.6px;border:1px solid currentColor;border-radius:2px;}
+.cod-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;}
+.cod-grid2 div{font-size:10.5px;letter-spacing:1px;color:var(--ink-dim);}
+.cod-grid2 b{display:block;margin-top:3px;font-size:14px;color:#dfe8f0;letter-spacing:1px;}
+.cod-desc{margin-top:16px;font-size:12px;line-height:1.95;color:#9fafbd;letter-spacing:.8px;}
+.cod-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:12px;}
+.codex-foot{padding:12px 26px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;letter-spacing:2px;color:var(--ink-dim);}
+
+/* ---------- 收获卡 ---------- */
+#catchScreen{background:radial-gradient(ellipse at 50% 45%,rgba(18,30,42,.9),rgba(2,4,6,.96));}
+.catch-card{
+  position:relative;width:min(560px,92vw);padding:32px 40px 30px;text-align:center;
+  background:linear-gradient(180deg,rgba(20,28,38,.97),rgba(8,12,17,.98));
+  border:1px solid var(--line);border-radius:3px;box-shadow:0 50px 140px rgba(0,0,0,.9);
+  animation:cardIn .45s cubic-bezier(.2,.9,.25,1);
+}
+@keyframes cardIn{from{opacity:0;transform:translateY(24px) scale(.97);}to{opacity:1;transform:none;}}
+.catch-glow{
+  position:absolute;inset:-1px;border-radius:3px;pointer-events:none;
+  box-shadow:0 0 90px 10px rgba(216,178,106,.12) inset;
+}
+.catch-rank{
+  display:inline-block;padding:4px 16px;font-size:11px;letter-spacing:4px;
+  border:1px solid currentColor;border-radius:2px;
+}
+#catchArt{width:100%;height:220px;display:block;margin:8px 0 4px;}
+.catch-card h2{
+  font-family:"Songti SC",Georgia,serif;font-size:32px;letter-spacing:6px;font-weight:500;
+}
+.catch-latin{font-size:10.5px;letter-spacing:2.4px;color:#7d8b98;margin-top:6px;text-transform:uppercase;}
+.catch-metrics{display:flex;justify-content:center;gap:38px;margin:22px 0 16px;}
+.catch-metrics div{display:flex;flex-direction:column;gap:5px;}
+.catch-metrics span{font-size:10px;letter-spacing:2.4px;color:var(--ink-dim);}
+.catch-metrics b{font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:1px;}
+.catch-tags{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:14px;}
+.catch-desc{font-size:12px;line-height:2;color:#9fafbd;letter-spacing:.8px;padding:0 8px 20px;}
+.tag-new{
+  display:inline-block;padding:3px 10px;font-size:10px;letter-spacing:2px;
+  color:#0a0d11;background:var(--gold);border-radius:2px;margin-left:8px;
+}
+
+/* ---------- 设置 ---------- */
+.set-body{padding:22px 26px;display:flex;flex-direction:column;gap:16px;}
+.row{display:flex;justify-content:space-between;align-items:center;gap:16px;font-size:13px;letter-spacing:1.4px;color:#c3cfda;}
+.row.small{font-size:11px;line-height:1.8;color:#7d8b98;}
+input[type=range]{width:180px;accent-color:var(--gold);}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--gold);}
+.btn.danger{background:rgba(224,86,74,.14);border-color:rgba(224,86,74,.5);color:#f0a49c;}
+.btn.danger:hover{background:rgba(224,86,74,.24);}
+
+/* ---------- Loading ---------- */
+#loading{
+  position:absolute;inset:0;display:none;place-items:center;gap:16px;
+  background:rgba(3,6,9,.92);backdrop-filter:blur(6px);
+  font-size:13px;letter-spacing:3px;color:#a9b8c6;
+}
+#loading.show{display:grid;}
+.spinner{
+  width:30px;height:30px;border:1px solid rgba(216,178,106,.25);border-top-color:var(--gold);
+  border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 14px;
+}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* 滚动条 */
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:rgba(216,178,106,.22);border-radius:4px;}
+::-webkit-scrollbar-thumb:hover{background:rgba(216,178,106,.4);}
+
+@media (max-width:820px){
+  .hud-top{padding:16px 18px;}
+  .region-name{font-size:19px;}
+  .stat{padding:6px 10px;min-width:64px;}
+  .gear-item:nth-child(3){display:none;}
+  #fightPanel{width:320px;}
+  .codex-side{width:260px;}
+  .shop-side{display:none;}
+}

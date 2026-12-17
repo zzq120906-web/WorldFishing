@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>世界海钓 · World Fishing</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/theme.css?v=21">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="ui">
+
+  <!-- 顶部状态 -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div class="region-name" id="regionName">舟山外海 · 礁石岬</div>
+        <div class="region-sub" id="regionSub">中国 · 东海</div>
+      </div>
+      <div class="hud-right">
+        <div class="stat"><span>图鉴</span><b id="hudCodex">0/70</b></div>
+        <div class="stat"><span>等级</span><b id="hudLevel">1</b></div>
+        <div class="stat coins"><span>金币</span><b id="hudCoins">180</b></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 准星与提示 -->
+  <div id="reticle"><span></span></div>
+  <div id="castHint">按住 <kbd>左键</kbd> 蓄力，松开抛竿 · <kbd>右键拖动</kbd> 转头 · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 沿岸走位</div>
+  <div id="powerWrap"><div id="powerBar"><div id="powerFill"></div></div><div class="pw-label">抛投力度</div></div>
+  <div id="strikeHint">咬钩了！点击或 <kbd>空格</kbd> 提竿</div>
+
+  <!-- 搏鱼面板 -->
+  <div id="fightPanel">
+    <div class="fight-head">
+      <span id="fightName">未知</span>
+      <span id="fightWt">0 kg</span>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar-label">线张力</div>
+      <div class="bar tensionBar"><div class="fill" id="tensionFill"></div><div class="mark"></div></div>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar-label">收线进度</div>
+      <div class="bar"><div class="fill prog" id="progressFill"></div></div>
+    </div>
+    <div class="fight-tip">按住 <kbd>左键</kbd>／<kbd>空格</kbd> 收线 · 张力变红立刻松手</div>
+  </div>
+
+  <!-- 底部装备栏 -->
+  <div id="bottomBar">
+    <div class="gear">
+      <div class="gear-item" id="gearRod"><i>竿</i><span>竹制溪流竿</span></div>
+      <div class="gear-item" id="gearBait"><i>饵</i><span>蚯蚓 ×12</span></div>
+      <div class="gear-item" id="gearFish"><i>获</i><span>尚未开张</span></div>
+    </div>
+    <div class="btns">
+      <button class="btn" id="btnMap"><b>M</b>世界地图</button>
+      <button class="btn" id="btnWare"><b>B</b>仓库</button>
+      <button class="btn" id="btnMarket"><b>F</b>鱼市</button>
+      <button class="btn" id="btnCodex"><b>C</b>鱼类图鉴</button>
+      <button class="btn ghost" id="btnSet">设置</button>
+    </div>
+  </div>
+
+  <!-- 情境操作：把上一条鱼拿在手里看，正在钓可以随时收竿 -->
+  <div id="actBar">
+    <button class="act-btn" id="btnLook"><b>V</b>拿起来看</button>
+    <button class="act-btn danger" id="btnCancel"><b>X</b>取消钓鱼</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- 触屏：左侧摇杆走位 -->
+  <div id="stick"><div id="stickKnob"></div></div>
+  <div id="touchHint">左侧摇杆沿岸走位 · 拖动画面转头 · 右侧按住蓄力／收线 · 轻点提竿</div>
+
+  <!-- 进店交互层 -->
+  <div id="shopHint"><b>E</b> 走进船具店</div>
+  <div id="shopTip"></div>
+  <div id="shopCard"></div>
+  <div id="shopBar">
+    <button class="shop-out" id="btnShopOut"><b>E</b> 出门</button>
+    <span class="shop-note">点货架上的鱼竿 / 鱼饵付钱，柜台上方是价目</span>
+    <span class="shop-wallet" id="shopWallet"><i>金币</i><b>0</b></span>
+  </div>
+  <div id="fade"></div>
+
+  <!-- 开场 -->
+  <div class="screen show" id="intro">
+    <div class="intro-inner">
+      <div class="kicker">WORLD FISHING</div>
+      <h1>世界海钓</h1>
+      <p class="lead">从舟山的黄昏礁石，到马里亚纳的黑色断崖。<br>七十种鱼，七片水域，一根竿。</p>
+      <div class="intro-stats">
+        <div><b>7</b><span>片钓场</span></div>
+        <div><b>70</b><span>种鱼类</span></div>
+        <div><b>5</b><span>品质等级</span></div>
+      </div>
+      <button class="big-btn" id="btnStart">进入钓场</button>
+      <div class="hint">建议使用 Chrome / Edge，开启音量获得完整体验</div>
+    </div>
+  </div>
+
+  <!-- 世界地图 -->
+  <div class="screen" id="mapScreen">
+    <div class="panel wide">
+      <div class="panel-head">
+        <h2>世界地图</h2>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="map-wrap">
+        <canvas id="mapCanvas"></canvas>
+        <div id="mapPins"></div>
+      </div>
+      <div class="region-detail" id="regionDetail">
+        <div class="rd-empty">选择一处钓场查看详情</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 商店 -->
+  <div class="screen" id="shopScreen">
+    <div class="panel wide">
+      <div class="panel-head">
+        <h2>装备商店</h2>
+        <div class="tabs">
+          <button class="tab active" data-tab="rod">鱼竿</button>
+          <button class="tab" data-tab="bait">鱼饵</button>
+        </div>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="shop-body">
+        <div class="shop-list" id="shopList"></div>
+        <aside class="shop-side">
+          <div class="wallet">金币 <b id="shopCoins">0</b></div>
+          <div class="side-note" id="shopNote">鱼竿决定抛投距离与线拉力，鱼饵决定诱鱼速度与稀有度。</div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图鉴 -->
+  <div class="screen" id="codexScreen">
+    <div class="panel wide">
+      <div class="panel-head">
+        <h2>鱼类图鉴</h2>
+        <div class="cod-filters" id="codexFilters"></div>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="codex-body">
+        <div class="codex-grid" id="codexGrid"></div>
+        <aside class="codex-side" id="codexDetail">
+          <div class="rd-empty">点击任意鱼种查看档案</div>
+        </aside>
+      </div>
+      <div class="codex-foot"><span id="codexStat">已收录 0 / 70</span></div>
+    </div>
+  </div>
+
+  <!-- 收获 -->
+  <div class="screen" id="catchScreen">
+    <div class="catch-card" id="catchCard">
+      <div class="catch-glow"></div>
+      <div class="catch-rank" id="catchRank">普通</div>
+      <div class="insp-frame" id="catchInsp"></div>
+      <canvas id="catchArt" width="720" height="360"></canvas>
+      <h2 id="catchName">鱼名</h2>
+      <div class="catch-latin" id="catchLatin">Latin</div>
+      <div class="catch-metrics">
+        <div><span>体长</span><b id="catchLen">0 cm</b></div>
+        <div><span>体重</span><b id="catchWt">0 kg</b></div>
+        <div><span>售价</span><b id="catchValue">0</b></div>
+      </div>
+      <div class="catch-tags" id="catchTags"></div>
+      <div class="catch-desc" id="catchDesc"></div>
+      <button class="big-btn" id="catchOk">收进鱼护</button>
+    </div>
+  </div>
+
+  <!-- 仓库：换竿、换饵、看鱼护 -->
+  <div class="screen" id="wareScreen">
+    <div class="panel wide">
+      <div class="panel-head">
+        <h2>仓库 · 装备台</h2>
+        <div class="tabs wh-tabs">
+          <button class="tab active" data-wtab="rod">鱼竿</button>
+          <button class="tab" data-wtab="bait">鱼饵</button>
+          <button class="tab" data-wtab="hold">鱼护</button>
+        </div>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="wh-body">
+        <div class="wh-list" id="whList"></div>
+        <aside class="wh-side" id="whSide"></aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- 鱼市：卖鱼护里的鱼，跟客人谈价 -->
+  <div class="screen" id="marketScreen">
+    <div class="panel wide">
+      <div class="panel-head">
+        <h2>鱼市 · 早市</h2>
+        <div class="mk-wallet">金币 <b id="mkCoins">0</b></div>
+        <button class="mk-dump" id="mkDump">全部卖出 · 85%</button>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="mk-body">
+        <div class="mk-left">
+          <div class="mk-hold-head">鱼护 <b id="mkHoldN">0</b> 件 · 估价 <b id="mkHoldV">0</b></div>
+          <div class="mk-list" id="mkList"></div>
+        </div>
+        <aside class="mk-talk" id="mkTalk"></aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- 沉船打捞：金币的去处，五档货箱 -->
+  <div class="screen" id="salvScreen">
+    <div class="panel wide sv-panel">
+      <div class="panel-head">
+        <h2>沉船打捞 · 绞盘台</h2>
+        <div class="sv-stats">
+          <span>金币 <b id="svCoins">0</b></span>
+          <span>沉船坐标 <b id="svTickets">0</b></span>
+          <span>遗物 <b id="svRelics">0/8</b></span>
+          <span>改装 <b id="svMods">0/8</b></span>
+          <button class="sv-shelf-btn" id="svShelfBtn">藏 品 柜</button>
+          <span class="sv-pity">保底还剩 <b id="svPity">4</b> 箱</span>
+        </div>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="sv-body">
+        <div class="sv-crates" id="svCrates"></div>
+        <div class="sv-stage" id="svStage"></div>
+      </div>
+      <div class="sv-log" id="svLog"></div>
+    </div>
+  </div>
+
+  <!-- 打捞站提示 -->
+  <div id="salvHint"><b>E</b> 进打捞站</div>
+
+  <!-- 鱼市摊位提示 -->
+  <div id="stallHint"><b>E</b> 摆摊卖鱼</div>
+
+  <!-- 第一人称手持检视的信息条 -->
+  <div id="holdHud">
+    <div class="hh-rar-line">
+      <span class="hh-rar" id="holdRar">普通</span>
+      <span class="hh-stars" id="holdStars">★☆☆☆☆</span>
+    </div>
+    <div class="hh-name" id="holdName">鱼</div>
+    <div class="hh-en" id="holdEn"></div>
+    <div class="hh-geo">
+      <span id="holdGeo">0 cm · 0 kg</span>
+      <span class="hh-val" id="holdVal"></span>
+    </div>
+    <div class="hh-tip">拖动转鱼 · 滚轮/双指缩放 · <kbd>V</kbd> 放下</div>
+  </div>
+
+  <!-- 设置 -->
+  <div class="screen" id="setScreen">
+    <div class="panel narrow">
+      <div class="panel-head">
+        <h2>设置</h2>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="set-body">
+        <label class="row"><span>音量</span><input type="range" id="setVolume" min="0" max="100" value="70"></label>
+        <label class="row"><span>渲染缩放</span><input type="range" id="setScale" min="60" max="150" value="100"></label>
+        <label class="row"><span>阴影</span><input type="checkbox" id="setShadow" checked></label>
+        <label class="row"><span>水面反射</span><input type="checkbox" id="setReflect" checked></label>
+        <div class="row small">改动会立即生效。低配机器建议把渲染缩放降到 80%。</div>
+        <button class="btn danger" id="btnReset">清空存档重新开始</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="loading"><div class="spinner"></div><span>正在抵达钓场…</span></div>
+
+</div>
+
+<script src="js/three.min.js"></script>
+<script>
+  /* 全局色彩管理：让 #RRGGBB 按 sRGB 解释并转换到线性工作空间，
+     这是画面不再发灰发白的关键（否则所有颜色会被当成线性值使用） */
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+</script>
+<script src="js/engine/utils.js"></script>
+<script src="js/data/fish.js"></script>
+<script src="js/data/regions.js"></script>
+<script src="js/data/worldmap.js"></script>
+<script src="js/engine/sky.js"></script>
+<script src="js/engine/terrain.js"></script>
+<script src="js/engine/water.js"></script>
+<script src="js/engine/post.js"></script>
+<script src="js/engine/fishmesh.js"></script>
+<script src="js/engine/audio.js"></script>
+<script src="js/game/state.js"></script>
+<script src="js/game/world.js"></script>
+<script src="js/game/fishing.js"></script>
+<script src="js/game/inspect.js"></script>
+<script src="js/game/fishshow.js"></script>
+<script src="js/game/handhold.js"></script>
+<script src="js/game/ui.js"></script>
+<script src="js/game/warehouse.js"></script>
+<script src="js/game/market.js"></script>
+<script src="js/game/salvage.js"></script>
+<script src="js/game/stall.js"></script>
+<script src="js/game/dive.js"></script>
+<script src="js/game/shop.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

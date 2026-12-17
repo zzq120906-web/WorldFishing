@@ -1,0 +1,490 @@
+/* ============================================================
+   主循环与输入
+   ============================================================ */
+(function () {
+  var U = WF.util;
+  var main = WF.main = {};
+  var paused = false;
+  var clock = null, running = false;
+  var canvas = null;
+  var travelLock = false;
+  var renderScale = 1;
+
+  main.init = function () {
+    canvas = document.getElementById('game');
+    WF.isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
+    if (WF.isTouch) document.body.classList.add('touch');
+    WF.state.load();
+    WF.ui.init();
+    WF.world.init(canvas);
+    WF.world.post.setOptions({ exposure: 0.86, bloom: 0.6, vignette: 0.62 });
+
+    var st = WF.state.data.settings;
+    WF.audio.init();
+    WF.audio.setVolume(st.volume !== undefined ? st.volume : 0.7);
+    renderScale = st.scale || 1;
+    if (WF.isTouch) renderScale = Math.min(renderScale, 0.85);
+    main.applyRenderScale();
+
+    bindInput();
+
+    document.getElementById('btnStart').onclick = function () {
+      WF.audio.resume();
+      WF.audio.startAmbient(WF.REGION_BY_ID.zhoushan);
+      WF.ui.hide('intro');
+      main.travelTo('zhoushan');
+      /* 进入钓场就试着锁鼠标：锁定后视角能无限转，不受屏幕边界限制 */
+      setTimeout(function () { tryLockLook(); }, 700);
+      setTimeout(function () { WF.ui.toast('按住左键蓄力 · 移动鼠标转头 · 右键拖动也行 · Esc 解锁光标', 4200); }, 1800);
+    };
+
+    window.addEventListener('resize', function () {
+      WF.world.resize();
+      if (WF.shop && WF.shop.resize) WF.shop.resize();
+      main.applyRenderScale();
+    });
+
+    running = true;
+    clock = new THREE.Clock();
+    requestAnimationFrame(loop);
+  };
+
+  main.applyRenderScale = function () {
+    var base = Math.min(window.devicePixelRatio || 1, 1.5);
+    WF.world.renderer.setPixelRatio(base * renderScale);
+    WF.world.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    WF.world.camera.aspect = window.innerWidth / window.innerHeight;
+    WF.world.camera.updateProjectionMatrix();
+    WF.world.resize();
+  };
+
+  main.setRenderScale = function (s) {
+    renderScale = s;
+    main.applyRenderScale();
+  };
+
+  main.setReflection = function (on) { WF.world.reflectionEnabled = on; };
+
+  main.markDirty = function () { WF.world.renderer.shadowMap.needsUpdate = true; };
+
+  main.setPaused = function (p) {
+    paused = p;
+  };
+  main.isPaused = function () { return paused; };
+
+  main.travelTo = function (id) {
+    if (travelLock) return;
+    var r = WF.REGION_BY_ID[id];
+    if (!r) return;
+    if (!WF.state.regionUnlocked(id)) { WF.ui.toast('该水域尚未解锁'); return; }
+    travelLock = true;
+    WF.ui.closeAll();
+    WF.ui.loading(true);
+    WF.fishing.reset();
+    WF.world.hideFish();
+    WF.audio.setAmbient(r);
+    WF.audio.startAmbient(r);
+
+    setTimeout(function () {
+      try {
+        WF.world.loadRegion(r, 0);
+        WF.world.reflectionEnabled = WF.state.data.settings.reflect !== false;
+        WF.world.post.setOptions({ exposure: r.id === 'reef' ? 0.94 : r.id === 'abyss' ? 0.8 : 0.86 });
+        document.body.setAttribute('data-region', r.id);
+        WF.ui.updateHud();
+        WF.fishing.reset();
+        main.setPaused(false);
+      } catch (e) {
+        console.error(e);
+        WF.ui.toast('加载失败：' + e.message, 4000);
+      }
+      WF.ui.loading(false);
+      travelLock = false;
+    }, 220);
+  };
+
+  /* ---------------- 输入 ---------------- */
+  var keys = { w: 0, a: 0, s: 0, d: 0, up: 0, down: 0, left: 0, right: 0 };
+  function syncMove() {
+    var f = ((keys.w || keys.up) ? 1 : 0) - ((keys.s || keys.down) ? 1 : 0);
+    var s = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+    WF.world.setMoveInput(f, s);
+  }
+  /* ← → 改成转头（不再当平移用）：键盘党也能转身看岸上 */
+  var MOVE_KEY = {
+    w: 'w', a: 'a', s: 's', d: 'd',
+    arrowup: 'up', arrowdown: 'down'
+  };
+  var TURN_KEY = { arrowleft: 'left', arrowright: 'right' };
+
+  function setAimFromPoint(cx, cy) {
+    var nx = (cx / window.innerWidth) * 2 - 1;
+    var ny = (cy / window.innerHeight) * 2 - 1;
+    WF.world.setAim(nx, ny * 0.85);
+  }
+
+  /* 右键按住拖动 = 转头（可以转满一圈）；不按键时的鼠标位置只做小幅微瞄，
+     这样既能转身看身后的岸、又保留"看哪儿抛哪儿"的精细瞄准 */
+  var rDrag = false, rLastX = 0, rLastY = 0, rCurX = 0, rCurY = 0;
+  /* 鼠标锁定：右键拖动受物理鼠标位置限制，拖到屏幕边就停（"转到一定角度卡住"就是这么来的）。
+     锁定后改用 movementX/Y 累积，鼠标原地蹭也能一直转 */
+  var lookLocked = false;
+  /* 锁定状态下的"虚拟光标"：商店是自绘 canvas + 按坐标悬停/点击，
+     万一锁定没被解掉，也不能让整间店变成死的 */
+  var vcx = 0, vcy = 0;
+
+  function tryLockLook() {
+    if (lookLocked) return;
+    if (paused || WF.ui.isModalOpen()) return;
+    if (WF.shop && WF.shop.active) return;
+    if (WF.handhold && WF.handhold.active) return;
+    if (!canvas || !canvas.requestPointerLock) return;
+    try {
+      var pr = canvas.requestPointerLock();
+      /* 新版 Chrome 返回 Promise，被拒（iframe / 无手势）时会 reject，
+         不接住就是一条红色的未捕获错误 */
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (e) { /* 不给锁就退回右键拖动 + 边缘续转 */ }
+  }
+
+  function bindInput() {
+    canvas.addEventListener('mousemove', function (e) {
+      /* 锁定时光标被冻住，clientX/Y 不再变化：用 movement 攒出一个虚拟坐标，
+         这样商店的悬停/点击、捧鱼拖动在锁定下也还是活的 */
+      var px = e.clientX, py = e.clientY;
+      if (lookLocked) {
+        vcx = Math.max(0, Math.min(window.innerWidth, vcx + (e.movementX || 0)));
+        vcy = Math.max(0, Math.min(window.innerHeight, vcy + (e.movementY || 0)));
+        px = vcx; py = vcy;
+      }
+      var nx = (px / window.innerWidth) * 2 - 1;
+      var ny = (py / window.innerHeight) * 2 - 1;
+      rCurX = px; rCurY = py;
+      if (WF.shop && WF.shop.active) {
+        WF.shop.look(nx, ny);
+        WF.shop.hover(px, py);
+        return;
+      }
+      /* 锁定状态：用鼠标位移量转视角，不再受屏幕边界限制 */
+      if (lookLocked) {
+        var mx = e.movementX || 0, my = e.movementY || 0;
+        WF.world.turn(-mx * 0.0027, -my * 0.0023);
+        WF.world.setAim(0, 0);
+        return;
+      }
+      if (rDrag && WF.world && WF.world.turn) {
+        WF.world.turn(-(px - rLastX) * 0.0040, -(py - rLastY) * 0.0032);
+        rLastX = px; rLastY = py;
+      }
+      WF.world.setAim(nx * 1.0, ny * 0.85);
+    });
+
+    document.addEventListener('pointerlockchange', function () {
+      lookLocked = document.pointerLockElement === canvas;
+      /* 重新锁上时把虚拟光标归到画面中心，免得它从上一次的位置接着跑 */
+      if (lookLocked) { vcx = window.innerWidth / 2; vcy = window.innerHeight / 2; }
+      document.body.classList.toggle('look-locked', lookLocked);
+    });
+
+    canvas.addEventListener('mousedown', function (e) {
+      if (e.button === 2) {
+        rDrag = true; rLastX = e.clientX; rLastY = e.clientY;
+        e.preventDefault();
+        if (!lookLocked) tryLockLook();
+        return;
+      }
+      if (e.button !== 0) return;
+      if (WF.dive && WF.dive.active) return;
+      if (WF.handhold && WF.handhold.active) return;
+      if (WF.shop && WF.shop.active) {
+        WF.shop.click(lookLocked ? vcx : e.clientX, lookLocked ? vcy : e.clientY);
+        return;
+      }
+      if (paused || WF.ui.isModalOpen()) return;
+      if (!WF.world.region) return;
+      WF.audio.resume();
+      tryLockLook();
+      var st = WF.fishing.state;
+      if (st === 'bite') WF.fishing.strike();
+      else if (st === 'idle') {
+        if (WF.world.facingShore && WF.world.facingShore()) {
+          WF.ui.toast('要朝着水面抛竿 —— 右键拖动可以转身', 2600);
+        } else WF.fishing.tryCharge();
+      }
+      else if (st === 'hooked') WF.fishing.setReel(true);
+    });
+
+    window.addEventListener('mouseup', function (e) {
+      if (e.button === 2) { rDrag = false; return; }
+      if (e.button !== 0) return;
+      if (WF.dive && WF.dive.active) return;
+      if (WF.handhold && WF.handhold.active) return;
+      if (WF.shop && WF.shop.active) return;
+      var st = WF.fishing.state;
+      if (st === 'charging') WF.fishing.release();
+      else if (st === 'hooked') WF.fishing.setReel(false);
+    });
+
+    window.addEventListener('keydown', function (e) {
+      if (e.repeat) return;
+      var k = e.key.toLowerCase();
+      if (k === 'escape') {
+        /* 只有"退出后直接回到走动"的两个入口才顺手把光标收回去；
+           面板类（图鉴/仓库/打捞）关掉后保持光标可见，玩家多半还要接着点 */
+        if (WF.handhold && WF.handhold.active) { WF.handhold.close(); tryLockLook(); return; }
+        if (WF.dive && WF.dive.active) { WF.dive.surface(); return; }
+        if (WF.shop && WF.shop.active) { WF.shop.exit(); tryLockLook(); return; }
+        if (WF.salvage && WF.salvage.active) { WF.salvage.close(); return; }
+        WF.ui.closeAll(); WF.ui.hide('catchScreen'); return;
+      }
+      /* 手里捧着鱼：这时候只认 V（放下）和拖动，别让别的键插进来 */
+      if (WF.handhold && WF.handhold.active) {
+        if (k === 'v') { WF.handhold.close(); }
+        return;
+      }
+      /* 潜水：走位和上浮都在 dive 里，这里不抢键 */
+      if (WF.dive && WF.dive.active) {
+        if (k === 'r') { WF.dive.surface(); return; }
+        return;
+      }
+      if (WF.shop && WF.shop.active) {
+        if (k === 'e' || k === 'x') { WF.shop.exit(); tryLockLook(); }
+        return;
+      }
+      if (WF.ui.isModalOpen()) return;
+      var mv = MOVE_KEY[k];
+      if (mv) { keys[mv] = 1; syncMove(); e.preventDefault(); return; }
+      var tk = TURN_KEY[k];
+      if (tk) { keys[tk] = 1; e.preventDefault(); return; }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        var st = WF.fishing.state;
+        if (st === 'bite') WF.fishing.strike();
+        else if (st === 'hooked') WF.fishing.setReel(true);
+        return;
+      }
+      if (k === 'm') { WF.audio.click(); WF.ui.openMap(); }
+      else if (k === 'b') { WF.audio.click(); if (WF.warehouse) WF.warehouse.open(); }
+      else if (k === 'f') {
+        WF.audio.click();
+        if (!WF.market) return;
+        /* 鱼市是实体摊位：得走过去才能卖 */
+        if (WF.stall && !WF.stall.here()) { WF.stall.hintFar(); return; }
+        WF.market.open();
+      }
+      else if (k === 'e') {
+        WF.audio.click();
+        /* 站在哪儿，E 就是哪儿的门：鱼市摊 → 卖鱼；打捞站 → 开箱；否则进船具店 */
+        if (WF.salvage && WF.salvage.here() && WF.salvage.open) WF.salvage.open();
+        else if (WF.stall && WF.stall.here() && WF.market) WF.market.open();
+        else WF.shop.enter();
+      }
+      else if (k === 'c') { WF.audio.click(); WF.ui.openCodex(); }
+      else if (k === 'v') { WF.audio.click(); if (WF.handhold) WF.handhold.toggle(); }
+      else if (k === 'r') { /* 潜水摸物已下线，R 不再绑定任何东西 */ }
+      else if (k === 'x') {
+        if (WF.fishing.cancel()) WF.audio.click();
+      }
+    });
+
+    window.addEventListener('keyup', function (e) {
+      var mv = MOVE_KEY[e.key.toLowerCase()];
+      if (mv) { keys[mv] = 0; syncMove(); return; }
+      var tk = TURN_KEY[e.key.toLowerCase()];
+      if (tk) { keys[tk] = 0; return; }
+      if (e.code === 'Space') {
+        if (WF.fishing.state === 'hooked') WF.fishing.setReel(false);
+      }
+    });
+
+    window.addEventListener('blur', function () {
+      for (var kk in keys) keys[kk] = 0;
+      syncMove();
+      if (WF.fishing.state === 'hooked') WF.fishing.setReel(false);
+    });
+
+    /* ---------------- 触屏 ---------------- */
+    var aimId = null, tLastX = 0, tLastY = 0;
+    canvas.addEventListener('touchstart', function (e) {
+      var t0 = e.changedTouches[0];
+      if (WF.dive && WF.dive.active) return;
+      if (WF.handhold && WF.handhold.active) return;
+      if (WF.shop && WF.shop.active) {
+        aimId = t0.identifier;
+        WF.shop.look((t0.clientX / window.innerWidth) * 2 - 1, (t0.clientY / window.innerHeight) * 2 - 1);
+        e.preventDefault();
+        return;
+      }
+      if (paused || WF.ui.isModalOpen()) return;
+      if (!WF.world.region) return;
+      WF.audio.resume();
+      aimId = t0.identifier;
+      tLastX = t0.clientX; tLastY = t0.clientY;
+      setAimFromPoint(t0.clientX, t0.clientY);
+      var st = WF.fishing.state;
+      if (st === 'bite') WF.fishing.strike();
+      else if (st === 'idle') {
+        if (WF.world.facingShore && WF.world.facingShore()) WF.ui.toast('要朝着水面抛竿 —— 拖动画面可以转身', 2400);
+        else WF.fishing.tryCharge();
+      }
+      else if (st === 'hooked') WF.fishing.setReel(true);
+      e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', function (e) {
+      if (WF.handhold && WF.handhold.active) return;
+      if (aimId === null) return;
+      var t = null;
+      for (var i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === aimId) t = e.touches[i];
+      }
+      if (!t) return;
+      if (WF.shop && WF.shop.active) {
+        WF.shop.look((t.clientX / window.innerWidth) * 2 - 1, (t.clientY / window.innerHeight) * 2 - 1);
+      } else {
+        /* 手机上单指拖动 = 转头（累积），不再是"拖到屏幕边缘就只能转到边缘" */
+        if (WF.world && WF.world.turn) {
+          WF.world.turn((t.clientX - tLastX) * 0.0054, (t.clientY - tLastY) * 0.0044);
+        }
+        tLastX = t.clientX; tLastY = t.clientY;
+        setAimFromPoint(t.clientX, t.clientY);
+      }
+      e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', function (e) {
+      if (WF.dive && WF.dive.active) return;
+      if (WF.handhold && WF.handhold.active) return;
+      var ended = false;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === aimId) ended = true;
+      }
+      if (!ended) return;
+      aimId = null;
+      if (WF.shop && WF.shop.active) {
+        var t0 = e.changedTouches[0];
+        WF.shop.click(t0.clientX, t0.clientY);
+        return;
+      }
+      var st = WF.fishing.state;
+      if (st === 'charging') WF.fishing.release();
+      else if (st === 'hooked') WF.fishing.setReel(false);
+    });
+
+    canvas.addEventListener('touchcancel', function () {
+      aimId = null;
+      if (WF.fishing.state === 'hooked') WF.fishing.setReel(false);
+    });
+
+    bindStick();
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
+  /* 左下角虚拟摇杆：只负责沿岸走位，和右侧的抛投/收线互不抢手势 */
+  function bindStick() {
+    var base = document.getElementById('stick');
+    var knob = document.getElementById('stickKnob');
+    if (!base || !knob) return;
+    var active = false, pid = null, cx = 0, cy = 0, R = 46;
+
+    function start(e) {
+      active = true;
+      pid = e.pointerId;
+      var r = base.getBoundingClientRect();
+      cx = r.left + r.width / 2;
+      cy = r.top + r.height / 2;
+      R = r.width * 0.42;
+      base.classList.add('on');
+      move(e);
+      e.preventDefault();
+    }
+    function move(e) {
+      if (!active || e.pointerId !== pid) return;
+      var dx = (e.clientX - cx) / R, dy = (e.clientY - cy) / R;
+      var len = Math.sqrt(dx * dx + dy * dy);
+      if (len > 1) { dx /= len; dy /= len; }
+      knob.style.transform = 'translate(' + (dx * R * 0.72) + 'px,' + (dy * R * 0.72) + 'px)';
+      WF.world.setMoveInput(-dy, dx);
+      e.preventDefault();
+    }
+    function end(e) {
+      if (e && e.pointerId !== pid) return;
+      active = false; pid = null;
+      knob.style.transform = 'translate(0,0)';
+      base.classList.remove('on');
+      WF.world.setMoveInput(0, 0);
+    }
+    base.addEventListener('pointerdown', start);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  /* ---------------- 循环 ---------------- */
+  function loop() {
+    requestAnimationFrame(loop);
+    if (!running) return;
+    var dt = Math.min(0.05, clock.getDelta());
+    if (!WF.world.ready || !WF.world.region) return;
+
+    /* 任何"会吃掉鼠标"的界面一打开，第一件事就是把光标放出来。
+       这一条必须放在商店短路之前：商店是自绘 canvas + 悬停/点击取坐标，
+       光标被锁住时 clientX/Y 是冻结的，整个店就点不动了 */
+    if (document.pointerLockElement && (
+        WF.ui.isModalOpen() ||
+        (WF.shop && WF.shop.active) ||
+        (WF.handhold && WF.handhold.active) ||
+        (WF.stall && WF.stall.active) ||
+        (WF.salvage && WF.salvage.active) ||
+        (WF.market && WF.market.active))) {
+      document.exitPointerLock();
+    }
+
+    if (WF.shop && WF.shop.active) {
+      WF.shop.update(dt);
+      WF.shop.render();
+      return;
+    }
+
+    /* ← → 匀速转头：键盘用户不看鼠标也能环顾 */
+    var tn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+    if (tn && WF.world.turn && !WF.ui.isModalOpen()) WF.world.turn(tn * dt * 1.85, 0);
+
+    /* 右键拖动时鼠标贴到屏幕边，就把"还想继续拖"的意图转成持续转动，
+       否则拖到边缘就停住（这一步是右键拖动方案的兜底） */
+    if (rDrag && !lookLocked && WF.world.turn) {
+      var edge = 110, wW = window.innerWidth, wH = window.innerHeight;
+      var kx = 0, ky = 0;
+      if (rCurX < edge) kx = (1 - rCurX / edge);
+      else if (rCurX > wW - edge) kx = -(1 - (wW - rCurX) / edge);
+      if (rCurY < edge) ky = (1 - rCurY / edge) * 0.5;
+      else if (rCurY > wH - edge) ky = -(1 - (wH - rCurY) / edge) * 0.5;
+      if (kx || ky) WF.world.turn(kx * dt * 1.7, ky * dt * 0.9);
+    }
+
+    /* 兜底：万一上面那条没赶上（比如刚开面板那一帧），这里再解一次 */
+    if (document.pointerLockElement && (WF.ui.isModalOpen() || (WF.shop && WF.shop.active) ||
+        (WF.handhold && WF.handhold.active) || (WF.stall && WF.stall.active))) {
+      document.exitPointerLock();
+    }
+
+    WF.world.update(dt);
+    if (WF.handhold && WF.handhold.active) WF.handhold.update(dt);
+    if (WF.stall) { WF.stall.update(dt); WF.stall.syncHint(); }
+    if (WF.salvage) { WF.salvage.update(dt); WF.salvage.syncHint(); }
+    if (WF.shop && WF.shop.syncHint) WF.shop.syncHint(dt);
+    if (WF.dive && WF.dive.active) {
+      if (!paused) WF.dive.update(dt);
+    } else if (!paused) {
+      WF.fishing.update(dt);
+      WF.state.data.stats.playtime += dt;
+    }
+    WF.world.render(dt);
+  }
+
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
+    setTimeout(function () { main.init(); }, 0);
+  } else {
+    window.addEventListener('DOMContentLoaded', function () { main.init(); });
+  }
+})();
