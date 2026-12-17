@@ -76,7 +76,7 @@
     list.querySelectorAll('[data-rod]').forEach(function (c) {
       c.onclick = function () {
         var id = c.getAttribute('data-rod');
-        if (!WF.state.ownsRod(id)) { WF.audio.click(); WF.ui.toast('这根竿还没买，去船具店（E 进门）', 2200); return; }
+        if (!WF.state.ownsRod(id)) { WF.audio.click(); WF.ui.toast(WF.isTouch ? '这根竿还没买，去船具店（走近点招牌）' : '这根竿还没买，去船具店（E 进门）', 2200); return; }
         if (WF.state.data.rod === id) return;
         WF.audio.click();
         WF.state.equipRod(id);

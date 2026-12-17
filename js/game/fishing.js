@@ -84,7 +84,9 @@
         WF.ui.toast('饵料见底了，在岸边石缝里翻出三粒玉米', 2400);
         return;
       }
-      WF.ui.toast('鱼饵用完了，去船具店补一些（E）');
+      WF.ui.toast(WF.isTouch
+        ? '鱼饵用完了，去船具店补一些（走近点一下招牌）'
+        : '鱼饵用完了，去船具店补一些（E）');
       return;
     }
     F.state = 'charging';

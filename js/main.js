@@ -335,7 +335,9 @@
       tLastY = tapY = t0.clientY;
       tapT = (window.performance || Date).now();
       tapMove = 0;
-      setAimFromPoint(t0.clientX, t0.clientY);
+      /* 手指按下的位置不是准星：这里不再按落点偏转视线，
+         视线始终跟着"手指往哪划"走（方向与桌面端右键拖动一致），准星留在屏幕正中 */
+      WF.world.setAim(0, 0);
       /* 这里不再抛竿、不再收线，只转头 */
       e.preventDefault();
     }, { passive: false });
@@ -351,12 +353,13 @@
       if (WF.shop && WF.shop.active) {
         WF.shop.look((t.clientX / window.innerWidth) * 2 - 1, (t.clientY / window.innerHeight) * 2 - 1);
       } else {
-        /* 手机上单指拖动 = 转头（累积），不再是"拖到屏幕边缘就只能转到边缘" */
+        /* 手机上单指拖动 = 转头（累积），不再是"拖到屏幕边缘就只能转到边缘"。
+           方向必须跟手指同向：手指往右划，视线就跟着往右转，
+           符号与桌面端右键拖动（movementX 取负）保持一致，两头手感统一 */
         if (WF.world && WF.world.turn) {
-          WF.world.turn((t.clientX - tLastX) * 0.0054, (t.clientY - tLastY) * 0.0044);
+          WF.world.turn(-(t.clientX - tLastX) * 0.0050, -(t.clientY - tLastY) * 0.0040);
         }
         tLastX = t.clientX; tLastY = t.clientY;
-        setAimFromPoint(t.clientX, t.clientY);
       }
       var mdx = t.clientX - tapX, mdy = t.clientY - tapY;
       tapMove = Math.max(tapMove, Math.sqrt(mdx * mdx + mdy * mdy));
