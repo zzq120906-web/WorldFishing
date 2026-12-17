@@ -27,6 +27,7 @@
     main.applyRenderScale();
 
     bindInput();
+    applyTouchCopy();
 
     document.getElementById('btnStart').onclick = function () {
       WF.audio.resume();
@@ -35,7 +36,12 @@
       main.travelTo('zhoushan');
       /* 进入钓场就试着锁鼠标：锁定后视角能无限转，不受屏幕边界限制 */
       setTimeout(function () { tryLockLook(); }, 700);
-      setTimeout(function () { WF.ui.toast('按住左键蓄力 · 移动鼠标转头 · 右键拖动也行 · Esc 解锁光标', 4200); }, 1800);
+      setTimeout(function () {
+        /* 触屏的抛竿说明一直贴在顶上，开机这条只说手机上最容易卡住的那一步 */
+        WF.ui.toast(WF.isTouch
+          ? '咬钩时轻点画面就能提竿，不用找按键'
+          : '按住左键蓄力 · 移动鼠标转头 · 右键拖动也行 · Esc 解锁光标', WF.isTouch ? 3200 : 4200);
+      }, 1800);
     };
 
     window.addEventListener('resize', function () {
@@ -303,8 +309,14 @@
       if (WF.fishing.state === 'hooked') WF.fishing.setReel(false);
     });
 
-    /* ---------------- 触屏 ---------------- */
+    /* ---------------- 触屏 ----------------
+       手机上"拖动画面"只负责转头，抛竿/提竿/收线全交给右下那颗大按钮。
+       旧版把三件事都压在单指上：想转个身就开始蓄力，一抬手竿就甩出去了——
+       这才是"手机键位打架"的根。唯一保留的手势是"咬钩瞬间轻点画面"，
+       那一下是拼反应的，点哪儿都该算数。 */
     var aimId = null, tLastX = 0, tLastY = 0;
+    var tapX = 0, tapY = 0, tapT = 0, tapMove = 0;
+
     canvas.addEventListener('touchstart', function (e) {
       var t0 = e.changedTouches[0];
       if (WF.dive && WF.dive.active) return;
@@ -319,15 +331,12 @@
       if (!WF.world.region) return;
       WF.audio.resume();
       aimId = t0.identifier;
-      tLastX = t0.clientX; tLastY = t0.clientY;
+      tLastX = tapX = t0.clientX;
+      tLastY = tapY = t0.clientY;
+      tapT = (window.performance || Date).now();
+      tapMove = 0;
       setAimFromPoint(t0.clientX, t0.clientY);
-      var st = WF.fishing.state;
-      if (st === 'bite') WF.fishing.strike();
-      else if (st === 'idle') {
-        if (WF.world.facingShore && WF.world.facingShore()) WF.ui.toast('要朝着水面抛竿 —— 拖动画面可以转身', 2400);
-        else WF.fishing.tryCharge();
-      }
-      else if (st === 'hooked') WF.fishing.setReel(true);
+      /* 这里不再抛竿、不再收线，只转头 */
       e.preventDefault();
     }, { passive: false });
 
@@ -349,26 +358,32 @@
         tLastX = t.clientX; tLastY = t.clientY;
         setAimFromPoint(t.clientX, t.clientY);
       }
+      var mdx = t.clientX - tapX, mdy = t.clientY - tapY;
+      tapMove = Math.max(tapMove, Math.sqrt(mdx * mdx + mdy * mdy));
       e.preventDefault();
     }, { passive: false });
 
     canvas.addEventListener('touchend', function (e) {
       if (WF.dive && WF.dive.active) return;
       if (WF.handhold && WF.handhold.active) return;
-      var ended = false;
+      var ended = false, t0 = null;
       for (var i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === aimId) ended = true;
+        if (e.changedTouches[i].identifier === aimId) { ended = true; t0 = e.changedTouches[i]; }
       }
       if (!ended) return;
       aimId = null;
       if (WF.shop && WF.shop.active) {
-        var t0 = e.changedTouches[0];
-        WF.shop.click(t0.clientX, t0.clientY);
+        if (t0) WF.shop.click(t0.clientX, t0.clientY);
         return;
       }
+      /* 只有"位移小 + 时间短"才算轻点：拖过画面就是在转头，不该顺手把竿甩出去 */
+      var quick = t0 && tapMove < 12 && ((window.performance || Date).now() - tapT) < 320;
+      if (!quick) return;
       var st = WF.fishing.state;
-      if (st === 'charging') WF.fishing.release();
-      else if (st === 'hooked') WF.fishing.setReel(false);
+      if (st === 'bite') WF.fishing.strike();
+      else if (st === 'idle' && WF.world.facingShore && WF.world.facingShore()) {
+        WF.ui.toast('先转身面向水面，再按右下「抛竿」', 2200);
+      }
     });
 
     canvas.addEventListener('touchcancel', function () {
@@ -377,6 +392,8 @@
     });
 
     bindStick();
+    bindTouchAct();
+    bindStopHints();
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
@@ -420,12 +437,133 @@
     window.addEventListener('pointercancel', end);
   }
 
+  /* ---------------- 触屏主操作键：一颗键，三种身份 ----------------
+     idle = 抛竿（按住蓄力）／ bite = 提竿（点一下）／ hooked = 收线（按住） */
+  var actHold = false, actPid = null;
+  function touchActDown(e) {
+    if (actHold) return;                       /* pointerdown 与 touchstart 会连着来，只认第一次 */
+    if (document.body.classList.contains('ui-busy')) return;
+    if (!WF.world.region) return;
+    actHold = true;
+    actPid = e && e.pointerId !== undefined ? e.pointerId : null;
+    var btn = document.getElementById('btnTouchAct');
+    if (btn) btn.classList.add('press');
+    WF.audio.resume();
+    var st = WF.fishing.state;
+    if (st === 'bite') { WF.fishing.strike(); return; }
+    if (st === 'idle') {
+      if (WF.world.facingShore && WF.world.facingShore()) { WF.ui.toast('先转身面向水面再抛竿', 2000); return; }
+      WF.fishing.tryCharge();
+    } else if (st === 'hooked') {
+      WF.fishing.setReel(true);
+    }
+    if (e && e.preventDefault) e.preventDefault();
+  }
+  function touchActUp(e) {
+    if (e && actPid !== null && e.pointerId !== undefined && e.pointerId !== actPid) return;
+    if (!actHold) return;
+    actHold = false; actPid = null;
+    var btn = document.getElementById('btnTouchAct');
+    if (btn) btn.classList.remove('press');
+    var st = WF.fishing.state;
+    if (st === 'charging') WF.fishing.release();
+    else if (st === 'hooked') WF.fishing.setReel(false);
+    if (e && e.preventDefault) e.preventDefault();
+  }
+  function bindTouchAct() {
+    var btn = document.getElementById('btnTouchAct');
+    if (!btn) return;
+    btn.addEventListener('pointerdown', touchActDown);
+    btn.addEventListener('pointerup', touchActUp);
+    btn.addEventListener('pointercancel', touchActUp);
+    btn.addEventListener('pointerleave', touchActUp);
+    /* 触屏上别让长按弹菜单、也别让页面跟着滚 */
+    btn.addEventListener('touchstart', function (e) { e.preventDefault(); touchActDown(e); }, { passive: false });
+    btn.addEventListener('touchend', function (e) { e.preventDefault(); touchActUp(e); }, { passive: false });
+    btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    window.addEventListener('blur', function () { touchActUp(null); });
+  }
+
+  /* 手机上没法按 E：打捞站、鱼市摊位这两个提示条直接做成可点的门 */
+  function bindStopHints() {
+    var vh = document.getElementById('salvHint');
+    if (vh) vh.addEventListener('click', function () {
+      if (!(WF.salvage && WF.salvage.here && WF.salvage.here())) return;
+      WF.audio.click();
+      if (WF.salvage.open) WF.salvage.open();
+    });
+    var sh = document.getElementById('stallHint');
+    if (sh) sh.addEventListener('click', function () {
+      if (!(WF.stall && WF.stall.here && WF.stall.here())) return;
+      WF.audio.click();
+      if (WF.market) WF.market.open();
+    });
+  }
+
+  /* 触屏设备把键鼠文案全换掉，别让手机玩家去找不存在的 E / 空格 */
+  function applyTouchCopy() {
+    if (!WF.isTouch) return;
+    var c = document.getElementById('castHint');
+    if (c) c.innerHTML = '按住右下 <b>抛竿</b> 蓄力，松手抛出 · 单指拖动转头 · 左下摇杆走位';
+    var ft = document.querySelector('#fightPanel .fight-tip');
+    if (ft) ft.innerHTML = '按住右下 <b>收线</b> 拉鱼 · 张力变红立刻松手';
+    var sb = document.getElementById('strikeHint');
+    if (sb) sb.innerHTML = '咬钩了！点画面或右下 <b>提竿</b>';
+    var hh = document.querySelector('#holdHud .hh-tip');
+    if (hh) hh.innerHTML = '单指拖动转鱼 · 双指缩放 · 点「放下鱼」收起';
+    var th = document.getElementById('touchHint');
+    if (th) th.textContent = '左下摇杆走位 · 拖动画面转头 · 右下按钮抛竿／收线';
+    var so = document.getElementById('btnShopOut');
+    if (so) so.textContent = '出门 · 离开';
+    var sp = document.getElementById('shopHint');
+    if (sp) sp.innerHTML = '点这里 · 走进船具店';
+    var vh = document.getElementById('salvHint');
+    if (vh) vh.innerHTML = '点这里 · 进打捞站';
+    var sh = document.getElementById('stallHint');
+    if (sh) sh.innerHTML = '点这里 · 摆摊卖鱼';
+  }
+  main.applyTouchCopy = applyTouchCopy;
+
+  /* 面板/商店/捧鱼时收起摇杆和主操作键：它们在手机上会盖住面板内容 */
+  var uiKey = '';
+  function syncUiState() {
+    var f = (WF.fishing && WF.fishing.state) || 'idle';
+    var busy = paused || WF.ui.isModalOpen() ||
+      !!(WF.shop && WF.shop.active) || !!(WF.handhold && WF.handhold.active) ||
+      !!(WF.stall && WF.stall.active) || !!(WF.salvage && WF.salvage.active) ||
+      !!(WF.market && WF.market.active) || !!(WF.dive && WF.dive.active);
+    var key = (busy ? '1' : '0') + '|' + f;
+    if (key === uiKey) return;
+    uiKey = key;
+    var cb = document.body.classList;
+    cb.toggle('ui-busy', !!busy);
+    cb.toggle('st-idle', f === 'idle');
+    cb.toggle('st-bite', f === 'bite');
+    cb.toggle('st-hooked', f === 'hooked');
+    cb.toggle('st-charging', f === 'charging');
+    updateTouchAct();
+  }
+  function updateTouchAct() {
+    var btn = document.getElementById('btnTouchAct');
+    if (!btn) return;
+    var st = (WF.fishing && WF.fishing.state) || 'idle';
+    var mode = st === 'bite' ? 'bite' : st === 'hooked' ? 'reel' : st === 'charging' ? 'charge' : st === 'idle' ? 'cast' : 'wait';
+    if (btn.getAttribute('data-mode') === mode) return;
+    btn.setAttribute('data-mode', mode);
+    btn.className = 'tact ' + mode;
+    var txt = document.getElementById('tactTxt'), sub = document.getElementById('tactSub');
+    if (txt) txt.textContent = mode === 'bite' ? '提竿' : mode === 'reel' ? '收线' : mode === 'charge' ? '松开' : mode === 'cast' ? '抛竿' : '等咬钩';
+    if (sub) sub.textContent = mode === 'bite' ? '快点' : (mode === 'reel' || mode === 'cast') ? '按住' : mode === 'charge' ? '抛出去' : '松手';
+    btn.disabled = (mode === 'wait');
+  }
+
   /* ---------------- 循环 ---------------- */
   function loop() {
     requestAnimationFrame(loop);
     if (!running) return;
     var dt = Math.min(0.05, clock.getDelta());
     if (!WF.world.ready || !WF.world.region) return;
+    syncUiState();
 
     /* 任何"会吃掉鼠标"的界面一打开，第一件事就是把光标放出来。
        这一条必须放在商店短路之前：商店是自绘 canvas + 悬停/点击取坐标，

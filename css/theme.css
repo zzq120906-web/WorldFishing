@@ -1566,3 +1566,111 @@ body.holding #salvHint{ opacity:0 !important; }
   margin:0 auto !important; margin-top:-158px !important;
 }
 .sv-boxwrap.lift .sv-box{ margin-bottom:0; }
+
+
+/* ============================================================
+   第 17 轮 · 手机 / 平板：触屏操作层、安全区与手感
+   ============================================================ */
+
+/* 触屏主操作键：抛竿 / 提竿 / 收线，一颗键三副面孔 */
+#btnTouchAct{ display:none; }
+body.touch #btnTouchAct{
+  display:flex; position:absolute; z-index:16;
+  align-items:center; justify-content:center; flex-direction:column; gap:1px;
+  width:96px; height:96px; border-radius:50%; padding:0;
+  right:calc(16px + env(safe-area-inset-right,0px));
+  bottom:calc(104px + env(safe-area-inset-bottom,0px));
+  color:#f2e6c8; font-family:inherit; cursor:pointer;
+  background:radial-gradient(circle at 38% 30%, rgba(74,96,108,.95), rgba(12,20,26,.96) 72%);
+  border:1px solid rgba(216,178,106,.42);
+  box-shadow:0 12px 28px rgba(0,0,0,.58), inset 0 0 22px rgba(216,178,106,.10);
+  touch-action:none; -webkit-user-select:none; user-select:none;
+  transition:transform .1s, box-shadow .18s, border-color .18s, background .18s;
+}
+body.touch #btnTouchAct b{ font-size:17px; letter-spacing:3px; font-weight:600; line-height:1.1; }
+body.touch #btnTouchAct .tact-sub{ font-style:normal; font-size:9.5px; letter-spacing:2px; color:rgba(242,230,200,.55); }
+body.touch #btnTouchAct .tact-ico{ display:none; }
+body.touch #btnTouchAct.press{ transform:scale(.95); border-color:rgba(216,178,106,.9); box-shadow:0 0 26px rgba(216,178,106,.35), inset 0 0 26px rgba(216,178,106,.22); }
+body.touch #btnTouchAct.reel{ border-color:rgba(110,206,186,.62); }
+body.touch #btnTouchAct.reel .tact-sub{ color:rgba(160,232,214,.68); }
+body.touch #btnTouchAct.charge{ border-color:rgba(232,168,86,.95); }
+body.touch #btnTouchAct.bite{
+  color:#1b1204; border-color:#ffd57e;
+  background:radial-gradient(circle at 38% 30%, #ffe3a0, #d99a37 74%);
+  box-shadow:0 0 0 7px rgba(255,207,107,.16), 0 0 36px rgba(255,190,80,.6);
+  animation:tactPulse .8s infinite;
+}
+body.touch #btnTouchAct.bite .tact-sub{ color:rgba(40,26,6,.62); }
+@keyframes tactPulse{ 0%,100%{ transform:scale(1);} 50%{ transform:scale(1.07);} }
+body.touch #btnTouchAct[disabled]{ opacity:.3; pointer-events:none; }
+body.touch #btnTouchAct.wait{ opacity:.42; }
+
+/* 有面板 / 在店里 / 捧着鱼 / 读图时，摇杆和主键都让位，别盖住内容 */
+body.ui-busy #stick,
+body.ui-busy #btnTouchAct,
+body.ui-busy #touchHint{ display:none !important; }
+
+@media (max-width: 980px){
+  /* 提示条在手机上不能整行捅出屏幕 */
+  #toast, #castHint, #strikeHint{ max-width:92vw; white-space:normal; text-align:center; line-height:1.55; }
+  body.touch .act-btn b, body.touch .btn b{ display:none; }
+  /* 走近才能点的门：平时不吃点击，亮了才接管 */
+  #shopHint, #stallHint, #salvHint{ pointer-events:none; cursor:pointer; }
+  #shopHint.show, #stallHint.show, #salvHint.show{ pointer-events:auto; }
+  body.touch .close{ width:42px; height:42px; font-size:22px; }
+  /* 平板上默认那条说明会飘到屏幕中间挡水面，统一收到 HUD 下面 */
+  body.touch #castHint{ top:calc(84px + env(safe-area-inset-top,0px)); bottom:auto; }
+  /* 平板（竖着或横着）底栏比手机高，摇杆和主键整体抬起来，别压住底栏 */
+  body.touch #stick,
+  body.touch #btnTouchAct{ bottom:calc(112px + env(safe-area-inset-bottom,0px)); }
+  /* 走近才能点的提示本身是触屏入口，抬到摇杆上沿，别被底栏吃掉 */
+  @media (min-height: 521px){
+    body.touch #shopHint, body.touch #stallHint, body.touch #salvHint{ bottom:calc(222px + env(safe-area-inset-bottom,0px)); }
+  }
+}
+
+/* 竖屏手机：底栏两行，摇杆与主键并排站在它上面 */
+@media (max-width: 560px) and (orientation: portrait){
+  body.touch #stick{ left:12px; bottom:calc(112px + env(safe-area-inset-bottom,0px)); width:96px; height:96px; }
+  body.touch #stickKnob{ width:42px; height:42px; margin:-21px 0 0 -21px; }
+  body.touch #btnTouchAct{ right:12px; width:92px; height:92px; bottom:calc(112px + env(safe-area-inset-bottom,0px)); }
+  body.touch #actBar{ left:12px; right:12px; bottom:calc(216px + env(safe-area-inset-bottom,0px)); justify-content:center; }
+  body.touch #fightPanel{ bottom:calc(216px + env(safe-area-inset-bottom,0px)); width:min(92vw,460px); }
+  body.touch #powerWrap{ bottom:calc(216px + env(safe-area-inset-bottom,0px)); width:min(84vw,340px); }
+  body.touch #castHint{ top:calc(76px + env(safe-area-inset-top,0px)); font-size:11.5px; padding:7px 12px; letter-spacing:1px; }
+  body.touch #strikeHint{ top:46%; }
+  body.touch #bottomBar{ padding-bottom:calc(6px + env(safe-area-inset-bottom,0px)); }
+  /* 手指按得住：底栏按钮和情境按钮都给到 40px 以上 */
+  body.touch #bottomBar .btn{ min-height:40px; padding:10px 4px; }
+  body.touch .act-btn{ min-height:40px; padding:10px 16px; }
+  body.touch .hud-top{ padding-top:calc(8px + env(safe-area-inset-top,0px)); }
+  body.touch #stallHint, body.touch #salvHint, body.touch #shopHint{ bottom:calc(222px + env(safe-area-inset-bottom,0px)); }
+  body.touch #holdHud{ top:calc(64px + env(safe-area-inset-top,0px)); }
+  /* 蓄力/咬钩这两下，取消键让位给力度条和提竿提示 */
+  body.touch.st-charging #actBar, body.touch.st-bite #actBar{ display:none; }
+  /* 搏鱼时取消键让到右上角，别压在张力表上 */
+  body.touch.st-hooked #actBar{ top:calc(64px + env(safe-area-inset-top,0px)); bottom:auto; left:auto; right:12px; justify-content:flex-end; }
+}
+
+/* 手机横握：屏只有 390 高，按钮压小、贴边，别盖装备栏 */
+@media (max-height: 520px) and (orientation: landscape){
+  body.touch #stick{ left:12px; bottom:calc(56px + env(safe-area-inset-bottom,0px)); width:92px; height:92px; }
+  body.touch #stickKnob{ width:40px; height:40px; margin:-20px 0 0 -20px; }
+  body.touch #btnTouchAct{ right:12px; width:86px; height:86px; bottom:calc(56px + env(safe-area-inset-bottom,0px)); }
+  body.touch #btnTouchAct b{ font-size:15px; }
+  body.touch #actBar{ left:auto; right:12px; bottom:calc(154px + env(safe-area-inset-bottom,0px)); justify-content:flex-end; }
+  /* 面板夹在摇杆和收线键中间：左边留给走位，右边留给按住收线 */
+  body.touch #fightPanel{ left:auto; right:calc(108px + env(safe-area-inset-right,0px)); bottom:calc(56px + env(safe-area-inset-bottom,0px)); width:min(54vw,440px); padding:11px 14px; }
+  body.touch #powerWrap{ bottom:calc(56px + env(safe-area-inset-bottom,0px)); width:min(48vw,320px); }
+  body.touch #castHint{ top:56%; font-size:11px; padding:6px 12px; }
+  body.touch #bottomBar{ padding:8px 10px calc(6px + env(safe-area-inset-bottom,0px)); }
+  body.touch .hud-top{ padding-top:calc(6px + env(safe-area-inset-top,0px)); }
+  body.touch.st-charging #actBar, body.touch.st-bite #actBar{ display:none; }
+  /* 横握屏矮：提示条贴着底栏上沿，别跑到屏幕中间挡准星 */
+  body.touch #shopHint, body.touch #stallHint, body.touch #salvHint{ bottom:calc(104px + env(safe-area-inset-bottom,0px)); }
+}
+
+/* 触屏不需要键帽 */
+body.touch kbd{ display:none; }
+/* 触屏的说明已经写在顶部提示条和按钮上了，底部那行小字只会被底栏压住 */
+body.touch #touchHint{ display:none !important; }

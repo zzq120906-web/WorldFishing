@@ -3,11 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a1116">
 <title>世界海钓 · World Fishing</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="favicon.svg">
 <link rel="stylesheet" href="css/style.css">
-<link rel="stylesheet" href="css/theme.css?v=21">
+<link rel="stylesheet" href="css/theme.css?v=27">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -78,7 +81,13 @@
 
   <!-- 触屏：左侧摇杆走位 -->
   <div id="stick"><div id="stickKnob"></div></div>
-  <div id="touchHint">左侧摇杆沿岸走位 · 拖动画面转头 · 右侧按住蓄力／收线 · 轻点提竿</div>
+  <div id="touchHint">左侧摇杆沿岸走位 · 拖动画面转头 · 右下按住蓄力／收线 · 轻点提竿</div>
+  <!-- 触屏：右下主操作键（抛竿／提竿／收线随状态变脸） -->
+  <button class="tact" id="btnTouchAct" type="button" aria-label="抛竿">
+    <span class="tact-ico" id="tactIco"></span>
+    <b id="tactTxt">抛竿</b>
+    <i class="tact-sub" id="tactSub">按住</i>
+  </button>
 
   <!-- 进店交互层 -->
   <div id="shopHint"><b>E</b> 走进船具店</div>
@@ -316,6 +325,6 @@
 <script src="js/game/stall.js"></script>
 <script src="js/game/dive.js"></script>
 <script src="js/game/shop.js"></script>
-<script src="js/main.js"></script>
+<script src="js/main.js?v=18"></script>
 </body>
 </html>
