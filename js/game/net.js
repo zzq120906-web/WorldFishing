@@ -62,23 +62,234 @@
     return o;
   }
 
-  /* 把 PeerJS 的数据通道包成本文件里通用的"发/收"接口 */
-  function bindConn(c) {
-    conn = c;
-    c.on('open', function () { setOpen(true); status(); });
+  /* ---------------- 两条信令通道 ----------------
+     一条是 PeerJS 公共云（0.peerjs.com），一条是公共 MQTT 代理（EMQX）。
+     国内网络有时会卡住其中一条，所以房主两条同时挂着等，客人先走 PeerJS，
+     走不通就自动换 MQTT——玩家只需要记住那 5 位码，不用管底下走了哪条。 */
+  var stage = '';                   // 面板上那行状态字用
+  var mqHostState = null;           // 房主那条 MQTT 通道
+  var mqGuest = null;               // 客人那条 MQTT 通道 + 它的 pc
+
+  var MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
+
+  /* ---- 极简 MQTT 3.1.1 over WebSocket（只会 connect/sub/pub/ping） ---- */
+  function Mqtt(url, onMsg) {
+    var self = { ready: false, closed: false, onReady: null };
+    var ws = null, buf = new Uint8Array(0), pid = 1, ping = 0;
+    var te = new TextEncoder(), td = new TextDecoder();
+
+    function encStr(s) {
+      var b = te.encode(s), out = new Uint8Array(b.length + 2);
+      out[0] = (b.length >> 8) & 255; out[1] = b.length & 255;
+      out.set(b, 2);
+      return out;
+    }
+    function cat(list) {
+      var n = 0, i;
+      for (i = 0; i < list.length; i++) n += list[i].length;
+      var out = new Uint8Array(n), o = 0;
+      for (i = 0; i < list.length; i++) { out.set(list[i], o); o += list[i].length; }
+      return out;
+    }
+    function pack(type, body) {
+      var rl = [], x = body.length;
+      do { var d = x % 128; x = Math.floor(x / 128); if (x > 0) d |= 128; rl.push(d); } while (x > 0);
+      return cat([new Uint8Array([type].concat(rl)), body]);
+    }
+    function raw(b) { try { ws.send(b); } catch (e) { } }
+
+    try { ws = new WebSocket(url, ['mqtt']); } catch (e) { self.closed = true; return self; }
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = function () {
+      /* CONNECT：协议名 MQTT / 级别 4 / clean session / keepalive 60 */
+      var vh = new Uint8Array([0, 4, 77, 81, 84, 84, 4, 0x02, 0, 60]);
+      raw(pack(0x10, cat([vh, encStr('wfm' + Math.random().toString(36).slice(2, 12))])));
+    };
+    ws.onerror = function () { self.closed = true; };
+    ws.onclose = function () { self.ready = false; self.closed = true; if (self.onClose) self.onClose(); };
+    ws.onmessage = function (ev) {
+      buf = cat([buf, new Uint8Array(ev.data)]);
+      while (buf.length >= 2) {
+        var type = buf[0] >> 4;
+        var i = 1, mult = 1, len = 0, b;
+        do {
+          if (i >= buf.length) return;
+          b = buf[i++]; len += (b & 127) * mult; mult *= 128;
+        } while (b & 128);
+        if (buf.length < i + len) return;
+        var body = buf.slice(i, i + len);
+        buf = buf.slice(i + len);
+        if (type === 2) {                        /* CONNACK */
+          self.ready = true;
+          ping = setInterval(function () { raw(new Uint8Array([0xC0, 0])); }, 30000);
+          if (self.onReady) self.onReady();
+        } else if (type === 3) {                 /* PUBLISH（QoS0） */
+          var tl = (body[0] << 8) | body[1];
+          var topic = td.decode(body.slice(2, 2 + tl));
+          var txt = td.decode(body.slice(2 + tl));
+          var obj = null;
+          try { obj = JSON.parse(txt); } catch (e) { continue; }
+          try { onMsg(topic, obj); } catch (e2) { }
+        }
+      }
+    };
+
+    self.sub = function (topic) {
+      var b = cat([new Uint8Array([(pid >> 8) & 255, pid & 255]), encStr(topic), new Uint8Array([0])]);
+      pid = (pid % 60000) + 1;
+      raw(pack(0x82, b));
+    };
+    self.pub = function (topic, obj) {
+      if (!self.ready) return;
+      raw(pack(0x30, cat([encStr(topic), te.encode(JSON.stringify(obj))])));
+    };
+    self.close = function () {
+      clearInterval(ping);
+      self.ready = false; self.closed = true;
+      try { ws.close(); } catch (e) { }
+    };
+    return self;
+  }
+
+  function newRtc() {
+    return new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 2 });
+  }
+  function candOf(ev) {
+    var c = ev.candidate;
+    if (!c) return null;
+    return c.toJSON ? c.toJSON() : { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex };
+  }
+
+  /* 把 PeerJS 的数据通道包成本文件通用的 发/收 接口 */
+  function wrapPeerConn(c) {
+    var h = {
+      open: false,
+      send: function (o) { try { c.send(o); } catch (e) { } },
+      close: function () { try { c.close(); } catch (e) { } }
+    };
+    c.on('open', function () { h.open = true; c.open = true; adoptConn(h); });
     c.on('data', function (d) {
       var m = d;
       if (typeof d === 'string') { try { m = JSON.parse(d); } catch (e) { return; } }
       if (m && typeof m === 'object') onMsg(m);
     });
-    c.on('close', function () { if (conn === c) conn = null; setOpen(false); status(); });
+    c.on('close', function () {
+      h.open = false;
+      if (conn === h) { conn = null; setOpen(false); }
+      status();
+    });
     c.on('error', function () { status(); });
-    c.on('iceStateChanged', function () { status(); });
+    return h;
+  }
+
+  /* 把原生 RTCDataChannel 包成同一套接口 */
+  function wrapDc(ch) {
+    var h = {
+      open: false,
+      send: function (o) { try { if (ch.readyState === 'open') ch.send(JSON.stringify(o)); } catch (e) { } },
+      close: function () { try { ch.close(); } catch (e) { } }
+    };
+    ch.onopen = function () { h.open = true; adoptConn(h); };
+    ch.onclose = function () {
+      h.open = false;
+      if (conn === h) { conn = null; setOpen(false); }
+      status();
+    };
+    ch.onmessage = function (ev) {
+      var m = null;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m && typeof m === 'object') onMsg(m);
+    };
+    return h;
+  }
+
+  /* 谁先打通算谁的，后来的重复通道直接丢掉 */
+  function adoptConn(h) {
+    if (conn && conn !== h) { try { h.close(); } catch (e) { } return; }
+    conn = h;
+    setOpen(true);
+    status();
+  }
+
+  /* ---------------- 房主的 MQTT 那条线 ---------------- */
+  function startMqHost(code) {
+    stopMqHost();
+    var st = { code: code, ready: false, pc: null, dc: null, answered: false, early: [] };
+    mqHostState = st;
+    var cli = Mqtt(MQTT_URL, function (topic, m) { onMqHost(cli, st, m); });
+    st.cli = cli;
+    cli.onReady = function () {
+      st.ready = true;
+      cli.sub('wf/' + code + '/h');
+      status();
+    };
+    /* 代理偶尔会掉线：还没人进来就重连，房间码不变 */
+    cli.onClose = function () {
+      if (mqHostState !== st || open) return;
+      setTimeout(function () {
+        if (mqHostState === st && !open) startMqHost(code);
+      }, 1500);
+    };
+  }
+  function stopMqHost() {
+    if (!mqHostState) return;
+    try { mqHostState.cli.close(); } catch (e) { }
+    try { mqHostState.pc && mqHostState.pc.close(); } catch (e) { }
+    mqHostState = null;
+  }
+  function onMqHost(cli, st, m) {
+    if (!m || !m.k) return;
+    if (open || (conn && conn.open)) return;      /* 已经有人连进来了 */
+    if (m.k === 'hello') {
+      if (!st.pc) {
+        st.pc = newRtc();
+        st.pc.onicecandidate = function (ev) {
+          var c = candOf(ev);
+          if (c) cli.pub('wf/' + st.code + '/g', { k: 'cand', c: c });
+        };
+        st.pc.onconnectionstatechange = function () {
+          if (!st.pc) return;
+          if (st.pc.connectionState === 'failed') status();
+        };
+        st.dc = wrapDc(st.pc.createDataChannel('wf', { ordered: true }));
+        st.pc.createOffer()
+          .then(function (o) { return st.pc.setLocalDescription(o); })
+          .then(function () { cli.pub('wf/' + st.code + '/g', { k: 'offer', sdp: st.pc.localDescription.sdp }); })
+          .catch(function () { });
+      } else if (st.pc.localDescription && !st.answered) {
+        /* 客人那边可能没收到，再发一遍 offer */
+        cli.pub('wf/' + st.code + '/g', { k: 'offer', sdp: st.pc.localDescription.sdp });
+      }
+      return;
+    }
+    if (m.k === 'answer' && st.pc && !st.answered) {
+      st.answered = true;
+      st.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).then(function () {
+        while (st.early.length) { try { st.pc.addIceCandidate(st.early.pop()); } catch (e) { } }
+      }).catch(function () { });
+      return;
+    }
+    if (m.k === 'cand' && m.c) {
+      if (st.pc && st.pc.remoteDescription) { try { st.pc.addIceCandidate(m.c); } catch (e) { } }
+      else if (st.pc) st.early.push(m.c);
+    }
+  }
+
+  function stopMqGuest() {
+    if (!mqGuest) return;
+    try { mqGuest.cli.close(); } catch (e) { }
+    try { mqGuest.pc && mqGuest.pc.close(); } catch (e) { }
+    clearInterval(mqGuest.hello);
+    clearInterval(mqGuest.watch);
+    mqGuest = null;
   }
 
   function destroyPeer() {
     try { if (conn) conn.close(); } catch (e) { }
     conn = null;
+    stopMqHost();
+    stopMqGuest();
     try { if (peerObj) peerObj.destroy(); } catch (e) { }
     peerObj = null;
     roomCode = null;
@@ -103,121 +314,241 @@
     status();
   }
 
-  /* ---------------- 开房间 / 进房间 ---------------- */
-  /* 房主：向信令服务器登记一个 5 位 id，等人来敲 */
+  /* ---------------- 开房间：PeerJS 与 MQTT 同时挂着 ---------------- */
   N.hostRoom = function () {
     N.leave(true);
     role = 'host';
-    if (!hasPeerJs()) return Promise.reject(new Error('联机模块没加载出来，刷新一下页面'));
+    var tries = 0;
     return new Promise(function (res, rej) {
-      var tries = 0, settled = false, p = null;
       function attempt() {
         tries++;
         var code = makeCode(5);
-        p = new Peer(pidOf(code), peerOpts());
-        var watchdog = setTimeout(function () {
+        var settled = false, mqWatch = 0, watchdog = 0, hp = null;
+
+        roomCode = code;
+        stage = 'host-open';
+        status();
+
+        function done(how) {
           if (settled) return;
           settled = true;
-          try { p.destroy(); } catch (e) { }
-          rej(new Error('信令服务器没回应，换个网络再试'));
-        }, 14000);
+          clearTimeout(watchdog); clearInterval(mqWatch);
+          stage = 'host-wait';
+          res({ code: code, how: how });
+        }
+        function giveUp(e) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(watchdog); clearInterval(mqWatch);
+          try { hp && hp.destroy(); } catch (x) { }
+          if (peerObj === hp) peerObj = null;
+          stopMqHost();
+          roomCode = null;
+          rej(e || new Error('开房间失败'));
+        }
 
-        p.on('error', function (e) {
+        /* 备用通道先挂上，就绪了也算房间开好 */
+        startMqHost(code);
+        mqWatch = setInterval(function () {
+          if (settled) { clearInterval(mqWatch); return; }
+          if (mqHostState && mqHostState.ready) done('mqtt');
+        }, 350);
+
+        watchdog = setTimeout(function () {
+          giveUp(new Error('两条信令都没连上，检查一下网络再试'));
+        }, 15000);
+
+        if (!hasPeerJs()) { status(); return; }   /* 没 PeerJS 就只靠 MQTT */
+
+        hp = new Peer(pidOf(code), peerOpts());
+        peerObj = hp;
+        hp.on('error', function (e) {
           var ty = e && e.type;
-          if (!settled) {
-            /* id 撞了：换一个码接着开，不打扰用户 */
-            if (ty === 'unavailable-id' && tries < 5) {
-              try { p.destroy(); } catch (x) { }
-              return attempt();
-            }
+          if (settled) { if (ty === 'network' || ty === 'disconnected') status(); return; }
+          if (ty === 'unavailable-id' && tries < 4) {
             settled = true;
-            clearTimeout(watchdog);
-            try { p.destroy(); } catch (x) { }
-            rej(e || new Error('开房间失败'));
-            return;
+            clearTimeout(watchdog); clearInterval(mqWatch);
+            try { hp.destroy(); } catch (x) { }
+            stopMqHost();
+            return attempt();
           }
-          /* 已经开好房之后的错：只是抖一下，不打断 */
-          if (ty === 'network' || ty === 'disconnected') status();
+          /* PeerJS 这条路断了不要紧，MQTT 还挂着 */
+          try { hp.destroy(); } catch (x) { }
+          if (peerObj === hp) peerObj = null;
+          status();
         });
-
-        p.on('open', function () {
-          if (settled) return;
-          settled = true;
-          clearTimeout(watchdog);
-          peerObj = p; roomCode = code;
-          p.on('connection', function (c) {
-            if (conn) { try { c.close(); } catch (e) { } return; }
-            bindConn(c);
-            status();
-          });
-          p.on('disconnected', function () {
-            /* 信令断了不影响已有直连；若还没人进来，试着连回去继续等 */
+        hp.on('open', function () {
+          hp.on('connection', function (c) { wrapPeerConn(c); status(); });
+          hp.on('disconnected', function () {
             if (open) return;
-            try { p.reconnect(); } catch (e) { }
+            try { hp.reconnect(); } catch (e) { }
           });
-          res({ code: code });
+          done('peerjs');
         });
       }
       attempt();
     });
   };
 
-  /* 客人：拿 5 位码去敲房主的门 */
+  /* ---------------- 进房间：先 PeerJS，走不通自动换 MQTT ---------------- */
   N.joinRoom = function (raw) {
     var code = cleanCode(raw);
     if (code.length !== 5) return Promise.reject(new Error('房间码是 5 位，比如 K7M2Q'));
     N.leave(true);
     role = 'guest';
-    if (!hasPeerJs()) return Promise.reject(new Error('联机模块没加载出来，刷新一下页面'));
+    roomCode = code;
+    stage = 'race';
+    status();
+    /* 两条信令同时敲门，谁先开算谁的——不用玩家等一条超时再换来换去 */
     return new Promise(function (res, rej) {
-      var done = false;
-      var p = new Peer(peerOpts());
-      peerObj = p;
-      var timer = setTimeout(function () {
+      var done = false, pending = 2, last = null;
+      function win(how) {
         if (done) return;
         done = true;
-        try { p.destroy(); } catch (e) { }
-        peerObj = null;
-        rej(new Error('房间没找到：码对不对？房主是不是把房间关掉了？'));
-      }, 24000);
-
-      function fail(msg) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        try { p.destroy(); } catch (e) { }
-        peerObj = null;
-        rej(new Error(msg));
+        if (how === 'peerjs') {
+          /* MQTT 那条只是信令，赢家不是它就收掉 */
+          stopMqGuest();
+        } else {
+          try { if (peerObj) peerObj.destroy(); } catch (e) { }
+          peerObj = null;
+        }
+        stage = 'open';
+        res(code);
       }
-
-      p.on('error', function (e) {
-        var ty = e && e.type;
-        if (ty === 'peer-unavailable') return fail('没找到这个房间，检查一下 5 位码');
-        if (ty === 'network') return fail('连不上信令服务器，换个网络再试');
-        if (!done) status();
-      });
-
-      p.on('open', function () {
+      function lose(e) {
+        last = e;
         if (done) return;
-        var c = p.connect(pidOf(code), { reliable: true, serialization: 'json' });
-        bindConn(c);
-        c.on('open', function () {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          roomCode = code;
-          res(code);
-        });
-        status();
-      });
+        if (--pending <= 0) {
+          stage = 'failed';
+          roomCode = null;
+          status();
+          rej(last || new Error('没连上'));
+        }
+      }
+      joinByPeer(code).then(function () { win('peerjs'); }, lose);
+      joinByMqtt(code).then(function () { win('mqtt'); }, lose);
     });
   };
+
+  function joinByPeer(code) {
+    return new Promise(function (res, rej) {
+      if (!hasPeerJs()) return rej(new Error('没有 PeerJS'));
+      var settled = false, knocks = 0, p = null, timer = 0;
+
+      function clear() { clearTimeout(timer); }
+      function fail(msg) {
+        if (settled) return;
+        settled = true; clear();
+        try { p && p.destroy(); } catch (e) { }
+        if (peerObj === p) peerObj = null;
+        rej(new Error(msg));
+      }
+      function knock() {
+        if (settled) return;
+        p = new Peer(peerOpts());
+        peerObj = p;
+        timer = setTimeout(function () { fail('信令超时'); }, 7000);
+        p.on('error', function (e) {
+          var ty = e && e.type;
+          if (ty === 'peer-unavailable') {
+            /* 房主那边可能刚开好还没登记完，隔一下再敲 */
+            clear();
+            try { p.destroy(); } catch (x) { }
+            if (settled) return;
+            if (knocks++ < 1) { setTimeout(knock, 1200); return; }
+            return fail('房间没应答');
+          }
+          if (ty === 'network') return fail('信令不通');
+        });
+        p.on('open', function () {
+          if (settled) return;
+          var c = p.connect(pidOf(code), { reliable: true, serialization: 'json' });
+          wrapPeerConn(c);
+          c.on('open', function () {
+            if (settled) return;
+            settled = true; clear();
+            stage = 'open';
+            res(code);
+          });
+        });
+      }
+      knock();
+    });
+  }
+
+  function joinByMqtt(code) {
+    return new Promise(function (res, rej) {
+      var settled = false, pc = null, dcH = null, hello = 0, watch = 0, deadline = 0;
+      var early = [];
+      var st = { cli: null, pc: null, hello: 0, watch: 0 };
+      mqGuest = st;
+
+      var cli = Mqtt(MQTT_URL, function (topic, m) { onMqGuestMsg(m); });
+      st.cli = cli;
+
+      function finish(ok, msg) {
+        if (settled) return;
+        settled = true;
+        clearInterval(hello); clearInterval(watch); clearTimeout(deadline);
+        if (ok) { res(code); return; }
+        stopMqGuest();
+        rej(new Error(msg || '备用通道也没打通'));
+      }
+
+      function onMqGuestMsg(m) {
+        if (!m || !m.k || settled) return;
+        if (m.k === 'offer') {
+          if (!pc) {
+            clearInterval(hello);
+            pc = newRtc(); st.pc = pc;
+            pc.onicecandidate = function (ev) {
+              var c = candOf(ev);
+              if (c) cli.pub('wf/' + code + '/h', { k: 'cand', c: c });
+            };
+            pc.ondatachannel = function (ev) { dcH = wrapDc(ev.channel); };
+            pc.onconnectionstatechange = function () {
+              if (pc && pc.connectionState === 'failed') finish(false, '两边网络打不通');
+            };
+          }
+          pc.setRemoteDescription({ type: 'offer', sdp: m.sdp }).then(function () {
+            while (early.length) { try { pc.addIceCandidate(early.pop()); } catch (e) { } }
+            return pc.createAnswer();
+          }).then(function (a) {
+            return pc.setLocalDescription(a);
+          }).then(function () {
+            cli.pub('wf/' + code + '/h', { k: 'answer', sdp: pc.localDescription.sdp });
+          }).catch(function () { });
+          return;
+        }
+        if (m.k === 'cand' && m.c) {
+          if (pc && pc.remoteDescription) { try { pc.addIceCandidate(m.c); } catch (e) { } }
+          else if (pc) early.push(m.c);
+        }
+      }
+
+      cli.onReady = function () {
+        cli.sub('wf/' + code + '/g');
+        cli.pub('wf/' + code + '/h', { k: 'hello' });
+        hello = setInterval(function () { cli.pub('wf/' + code + '/h', { k: 'hello' }); }, 1200);
+      };
+
+      watch = setInterval(function () {
+        if (settled) return;
+        if (dcH && dcH.open) finish(true);
+      }, 300);
+
+      deadline = setTimeout(function () {
+        finish(false, '房间没应答：码对不对？房主是不是关掉房间了？');
+      }, 8000);
+    });
+  }
 
   N.leave = function (silent) {
     if (!silent && open) send({ t: 'bye' });
     destroyPeer();
     setOpen(false);
     peer = null;
+    stage = '';
     if (avatar) avatar.show(false);
     status();
   };
@@ -492,16 +823,30 @@
       cls += ' on';
       txt = '已连上 · ' + ((peer && peer.name) || '钓友') + ' 就在你旁边';
     } else if (role === 'host' && roomCode) {
-      txt = '房间开着 · 房间码 ' + roomCode + ' · 等朋友进来…';
-    } else if (role === 'guest' && peerObj) {
-      txt = '正在敲他家的门…';
+      var via = mqHostState && mqHostState.ready ? '两条通道都挂着' : '正在连信令';
+      txt = '房间开着 · ' + roomCode + ' · ' + via + '，等朋友进来…';
+    } else if (stage === 'race') {
+      txt = '两条通道同时在敲门，等房主应答…';
+    } else if (stage === 'peer-signal') {
+      txt = '正在连信令服务器…';
+    } else if (stage === 'knock') {
+      txt = '敲他家的门，等房主应答…';
+    } else if (stage === 'mqtt') {
+      txt = '主通道没通，改走备用通道…';
+    } else if (stage === 'mqtt-knock') {
+      txt = '备用通道：在喊房主…';
+    } else if (stage === 'mqtt-hole') {
+      txt = '两边在打洞，稍等一两秒…';
+    } else if (stage === 'failed') {
+      cls += ' bad';
+      txt = '没连上：检查 5 位码，或让房主重开一次';
     } else {
       txt = '还没连上';
     }
     el.className = cls;
     el.textContent = txt;
     var lv = $('netLeave');
-    if (lv) lv.hidden = !(peerObj || open);
+    if (lv) lv.hidden = !(peerObj || open || stage);
     if ($('holdShowBtn')) $('holdShowBtn').hidden = !open;
     var cd = $('netCode');
     if (cd) cd.textContent = roomCode || '——';
