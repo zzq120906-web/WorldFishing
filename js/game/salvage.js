@@ -430,21 +430,23 @@
     opt = opt || {};
     var d = WF.state.data;
 
-    /* 暗舱：用整套藏宝图开的门。里面没有随机性 —— 必出一件高档遗物（完好）
-       + 一页日志。图会在开完以后消失，所以这是"攒四张换一次大奖"的兑现口。 */
+    /* 暗舱：用整套藏宝图 + 潜水费开的门。里面没有随机性 —— 必出一件高档遗物
+       （残损品相）+ 一页日志。图会在开完以后消失，所以这是"攒四张换一件定向收藏"的兑现口。 */
     if (opt.chartHome) {
-      var cp = WF.RELICS.filter(function (r) { return r.tier >= 3 && WF.state.relicQ(r.id) < 1; });
+      var cp = WF.RELICS.filter(function (r) { return r.tier >= 3 && WF.state.relicQ(r.id) < 0; });
+      if (!cp.length) cp = WF.RELICS.filter(function (r) { return r.tier >= 3 && WF.state.relicQ(r.id) < 1; });
       if (!cp.length) cp = WF.RELICS.filter(function (r) { return r.tier >= 3; });
       var cr = cp[Math.floor(Math.random() * cp.length)];
-      WF.state.setRelic(cr.id, 1);
+      var stC = WF.state.setRelic(cr.id, 0);
       var outC = { kind: 'relic', crate: c.id, tier: 4, integ: 1, relic: cr.id,
-        relicName: cr.name, q: 1, value: cr.good, chartHome: true };
+        relicName: cr.name, q: 0, value: cr.bad, chartHome: true,
+        dup: (stC === 'dup') };
       var pp = pagePool();
       if (pp.length) { WF.state.addPage(pp[0].id); outC.extraPage = pp[0]; }
       d.salvagePity = 0;
       d.salvageCount = (d.salvageCount || 0) + 1;
       WF.state.pushSalvageLog({ crate: c.id, name: '暗舱', kind: 'relic',
-        text: cr.name + ' · 完好（按图进舱）', ts: Date.now() });
+        text: cr.name + ' · 残损（按图进舱）', ts: Date.now() });
       WF.state.save();
       return outC;
     }
@@ -866,7 +868,7 @@
       '<div class="sv-chart-row">' +
       '<span class="sv-chart-t">藏宝图 ' + cc + '/' + ct + '</span>' +
       '<button class="sv-dark' + (cc >= ct ? ' on' : '') + '" id="svDark">' +
-      (cc >= ct ? '按图进暗舱 · 高档遗物' : '还差 ' + (ct - cc) + ' 张残片') + '</button>' +
+      (cc >= ct ? '按图进暗舱 · ' + money(S.DARK_FEE) : '还差 ' + (ct - cc) + ' 张残片') + '</button>' +
       '</div>' +
       '</div>';
     var dk = $('svDark');
@@ -941,7 +943,8 @@
     phase = 'sonar';
     var M = mods();
     job = { c: c, echo: null, integrity: 1, load: 1, tier: c.tier,
-      idx: meta.idx == null ? 0 : meta.idx, chartHome: !!meta.chartHome };
+      idx: meta.idx == null ? 0 : meta.idx, chartHome: !!meta.chartHome,
+      paid: Math.max(0, meta.paid || 0) };
     var st = $('svStage');
     if (!st) return;
     var n = 6 + (M.blip || 0);
@@ -1089,7 +1092,8 @@
     hoist(d.c, {
       mul: mul, luck: luck, integ: integ, reason: reason,
       perfect: perfect, echo: d.echo ? d.echo.size : 1,
-      deep: deep, collapse: doomed, chartHome: !!d.chartHome, idx: d.idx
+      deep: deep, collapse: doomed, chartHome: !!d.chartHome, idx: d.idx,
+      free: !!d.free, paid: d.paid || 0
     });
   }
 
@@ -1130,6 +1134,11 @@
       var hasMore = hasContent(c);
       var canDeep = !opt.chartHome && deep < DEEP_MAX && !!hasMore;
       var dc = deepCost(c);
+      /* 满绿的奖励只按"这一箱真花了多少钱"折算：
+         用坐标开的免费箱、白拿的箱一律不返钱 —— 否则"免票开箱 → 满绿再返票"能无限刷钱 */
+      var paid = Math.max(0, opt.paid || 0);
+      var refund = opt.perfect && paid > 0 ? Math.round(paid * 0.15 / 10) * 10 : 0;
+      if (refund > 0) WF.state.addCoins(refund);
       var card = document.createElement('div');
       card.className = 'sv-loot t' + c.tier + ' k-' + drop.kind;
       card.innerHTML =
@@ -1140,7 +1149,9 @@
         (drop.extraPage ? '<div class="sv-loot-sub" style="margin-top:6px">舱里还压着一页日志：<b>' +
           drop.extraPage.title + '</b></div>' : '') +
         '<div class="sv-grade' + (opt.reason === 'snap' || opt.collapse ? ' bad' : '') + '">' + grade + '</div>' +
-        (opt.perfect ? '<div class="sv-bonus">三段全绿 · 额外捞到一张沉船坐标</div>' : '') +
+        (refund > 0
+          ? '<div class="sv-bonus">三段全绿 · 船老大退你 ' + money(refund) + ' 工钱</div>'
+          : opt.perfect ? '<div class="sv-bonus">三段全绿 · 一分力气没白花</div>' : '') +
         (deep > 0 ? '<div class="sv-bonus">暗舱第 ' + deep + ' 间</div>' : '') +
         '<div class="sv-loot-btns">' +
         '<button class="sv-take" id="svTake">' + (canDeep ? '收工上浮' : '收下') + '</button>' +
@@ -1149,7 +1160,6 @@
         '</div>';
       wrap.appendChild(card);
       requestAnimationFrame(function () { card.classList.add('in'); });
-      if (opt.perfect) S.ticket(1);
       if (WF.audio) {
         if (drop.kind === 'relic' || drop.kind === 'abyss') {
           if (WF.audio.caught) WF.audio.caught(3);
@@ -1168,12 +1178,13 @@
         var dk2 = $('svDeep');
         if (dk2) dk2.onclick = function () {
           var st = WF.state.data;
+          var usedCash = 0;
           if ((st.salvageTickets || 0) > 0) WF.state.takeTicket();
-          else if (st.coins >= dc) WF.state.spend(dc);
+          else if (st.coins >= dc) { WF.state.spend(dc); usedCash = dc; }
           else { WF.ui.toast('金币不够：再摸一间要 ' + money(dc), 2200); return; }
           busy = false;
           phase = null;
-          begin(idx, { free: true, deep: true });
+          begin(idx, { free: true, deep: true, paid: usedCash });
         };
       });
     });
@@ -1198,6 +1209,7 @@
       return;
     }
     var d = WF.state.data;
+    var paid = 0;
     if (!opt.free) {
       var useTicket = (d.salvageTickets || 0) > 0;
       if (!useTicket) {
@@ -1206,33 +1218,44 @@
           return;
         }
         WF.state.spend(c.price);
+        paid = c.price;
       } else {
         WF.state.takeTicket();
       }
+    } else {
+      paid = Math.max(0, opt.paid || 0);
     }
     deep = opt.deep ? Math.min(DEEP_MAX, deep + 1) : 0;
     busy = true;
     lastDrop = null;
     shelfOpen = false;
     render();
-    startSonar(c, { idx: idx });
+    startSonar(c, { idx: idx, paid: paid });
   }
 
-  /* 按图进暗舱：消耗整套藏宝图，跳过普通四类，必出高档遗物 + 一页日志。
-     图会被用掉，所以要再攒一轮 —— 这是四张小奖兑现成一次大奖的出口。 */
+  /* 按图进暗舱：消耗整套藏宝图 + 一笔潜水费，定向拿一件高档遗物（残损）+ 一页日志。
+     图会被用掉，所以要再攒一轮 —— 这是四张小奖兑现成一次定向收获的出口，
+     但绝不白给：残损品相的卖价（4.2k~12k）压得比潜水费低，指望它赚钱不如老实开箱。 */
+  S.DARK_FEE = 12000;
   S.darkCabin = function () {
     if (busy || phase) { WF.ui.toast('先把这一箱收上来', 1600); return; }
     if (!WF.state.chartFull()) {
       WF.ui.toast('藏宝图还差 ' + ((WF.CHARTS || []).length - WF.state.chartCount()) + ' 张', 2200);
       return;
     }
+    var st = WF.state.data;
+    if (st.coins < S.DARK_FEE) {
+      WF.ui.toast('进暗舱要 ' + money(S.DARK_FEE) + '，金币不够', 2400);
+      return;
+    }
     var c = WF.SALVAGE_CRATES[4];
+    WF.state.spend(S.DARK_FEE);
     WF.state.consumeCharts();
     deep = 0;
     busy = true;
     lastDrop = null;
     render();
-    startSonar(c, { idx: 4, chartHome: true });
+    startSonar(c, { idx: 4, chartHome: true, paid: S.DARK_FEE });
   };
 
   S.update = function (dt) {
