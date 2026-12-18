@@ -215,7 +215,8 @@
   /* ---------------- 房主的 MQTT 那条线 ---------------- */
   function startMqHost(code) {
     stopMqHost();
-    var st = { code: code, ready: false, pc: null, dc: null, answered: false, early: [] };
+    var st = { code: code, ready: false, pc: null, dc: null, answered: false, early: [],
+      phase: 'idle', sid: '', dialed: false, guestName: '' };
     mqHostState = st;
     var cli = Mqtt(MQTT_URL, function (topic, m) { onMqHost(cli, st, m); });
     st.cli = cli;
@@ -240,8 +241,44 @@
   }
   function onMqHost(cli, st, m) {
     if (!m || !m.k) return;
-    if (open || (conn && conn.open)) return;      /* 已经有人连进来了 */
+    if (open || (conn && conn.open)) {
+      /* 房里已经有人了：直接回一句"满员"，客人就不用傻等十几秒 */
+      if (m.k === 'hello') cli.pub('wf/' + st.code + '/g', { k: 'busy', n: myName });
+      return;
+    }
     if (m.k === 'hello') {
+      /* 关键修复：上一次没连成 / 上一个客人走了，st.pc 会留在那儿，
+         以前这里只在 !st.pc 时才回话，于是第二次敲门房主一点反应都没有。
+         现在只要不是"活着的那条连接"，就整个重建。 */
+      var sid = m.sid || '';
+      var dead = !st.pc || st.pc.connectionState === 'failed' ||
+        st.pc.connectionState === 'closed' || st.pc.connectionState === 'disconnected' ||
+        (st.sid && sid && sid !== st.sid);
+      if (dead && st.pc) {
+        try { st.dc && st.dc.close(); } catch (e) { }
+        try { st.pc.close(); } catch (e) { }
+        st.pc = null; st.dc = null; st.answered = false; st.early = []; st.phase = 'idle';
+      }
+      if (sid) st.sid = sid;
+      /* 房主这边要看得见"有人在敲门"，不然玩家完全不知道对面在等 */
+      if (st.phase !== 'knock' && st.phase !== 'offer-sent') {
+        st.phase = 'knock';
+        st.guestName = m.n || '钓友';
+        status();
+        WF.ui.toast('有人在敲你的房间 · ' + st.guestName, 2200);
+        WF.audio && WF.audio.blip && WF.audio.blip(660, 0.16, 'sine', 0.05);
+        setTimeout(function () { if (st.phase === 'knock') { st.phase = 'idle'; status(); } }, 4000);
+      }
+      /* 立刻回一声"房主在"，客人那边就不用干等 */
+      cli.pub('wf/' + st.code + '/g', { k: 'hi', n: myName });
+      /* 反向打洞：房主主动连客人。NAT 经常一边能出去另一边出不去，多一条路 */
+      if (m.pid && peerObj && peerObj.open && !st.dialed) {
+        st.dialed = true;
+        try {
+          var back = peerObj.connect(m.pid, { reliable: true, serialization: 'json' });
+          wrapPeerConn(back);
+        } catch (e) { }
+      }
       if (!st.pc) {
         st.pc = newRtc();
         st.pc.onicecandidate = function (ev) {
@@ -250,13 +287,18 @@
         };
         st.pc.onconnectionstatechange = function () {
           if (!st.pc) return;
-          if (st.pc.connectionState === 'failed') status();
+          var cs = st.pc.connectionState;
+          if (cs === 'failed' || cs === 'closed') { st.phase = 'idle'; status(); }
         };
         st.dc = wrapDc(st.pc.createDataChannel('wf', { ordered: true }));
         st.pc.createOffer()
           .then(function (o) { return st.pc.setLocalDescription(o); })
-          .then(function () { cli.pub('wf/' + st.code + '/g', { k: 'offer', sdp: st.pc.localDescription.sdp }); })
-          .catch(function () { });
+          .then(function () {
+            st.phase = 'offer-sent';
+            status();
+            cli.pub('wf/' + st.code + '/g', { k: 'offer', sdp: st.pc.localDescription.sdp });
+          })
+          .catch(function () { st.phase = 'idle'; });
       } else if (st.pc.localDescription && !st.answered) {
         /* 客人那边可能没收到，再发一遍 offer */
         cli.pub('wf/' + st.code + '/g', { k: 'offer', sdp: st.pc.localDescription.sdp });
@@ -295,6 +337,17 @@
     roomCode = null;
   }
 
+  /* 客人走了以后，房主那条 MQTT 的 pc 已经废了。以前的代码不回炉，
+     下一个人敲门时房主一声不吭——这就是"朋友一直等房主应答"的真凶。 */
+  function resetMqHostPc(st) {
+    st = st || mqHostState;
+    if (!st) return;
+    try { st.dc && st.dc.close(); } catch (e) { }
+    try { st.pc && st.pc.close(); } catch (e) { }
+    st.pc = null; st.dc = null; st.answered = false;
+    st.early = []; st.phase = 'idle'; st.sid = ''; st.dialed = false;
+  }
+
   function setOpen(on) {
     if (open === !!on) return;
     open = !!on;
@@ -309,6 +362,8 @@
     } else {
       if (avatar) avatar.show(false);
       showCardOff();
+      /* 房主这边客人断了：把废掉的 pc 回炉，房间继续开着等下一个人 */
+      if (role === 'host' && mqHostState) resetMqHostPc();
     }
     if ($('holdShowBtn')) $('holdShowBtn').hidden = !open;
     status();
@@ -318,6 +373,7 @@
   N.hostRoom = function () {
     N.leave(true);
     role = 'host';
+    failMsg = ''; failUntil = 0;
     var tries = 0;
     return new Promise(function (res, rej) {
       function attempt() {
@@ -360,7 +416,8 @@
 
         if (!hasPeerJs()) { status(); return; }   /* 没 PeerJS 就只靠 MQTT */
 
-        hp = new Peer(pidOf(code), peerOpts());
+        try { hp = new Peer(pidOf(code), peerOpts()); } catch (e) { hp = null; }
+        if (!hp) { status(); return; }            /* 主通道起不来别拖垮整个房间 */
         peerObj = hp;
         hp.on('error', function (e) {
           var ty = e && e.type;
@@ -405,15 +462,25 @@
       function win(how) {
         if (done) return;
         done = true;
-        if (how === 'peerjs') {
-          /* MQTT 那条只是信令，赢家不是它就收掉 */
-          stopMqGuest();
-        } else {
-          try { if (peerObj) peerObj.destroy(); } catch (e) { }
-          peerObj = null;
-        }
-        stage = 'open';
-        res(code);
+        if (!open) { lose(new Error('房主房里已经有人了 · 等他退出来你再进')); return; }
+        /* 房主发现"房里已经有人"会直接把多余的那条通道关掉：留 800 ms 看清楚
+           它到底是稳住了还是立刻断了，别让两边都以为连上 */
+        setTimeout(function () {
+          if (!conn || !open) {
+            stage = 'failed'; roomCode = null; status();
+            rej(new Error('房主房里已经有人了 · 等他退出来你再进'));
+            return;
+          }
+          if (how === 'peerjs') {
+            /* MQTT 那条只是信令，赢家不是它就收掉 */
+            stopMqGuest();
+          } else {
+            try { if (peerObj) peerObj.destroy(); } catch (e) { }
+            peerObj = null;
+          }
+          stage = 'open';
+          res(code);
+        }, 800);
       }
       function lose(e) {
         last = e;
@@ -445,9 +512,10 @@
       }
       function knock() {
         if (settled) return;
-        p = new Peer(peerOpts());
+        try { p = new Peer(peerOpts()); } catch (e) { p = null; }
+        if (!p) { return fail('主通道起不来'); }
         peerObj = p;
-        timer = setTimeout(function () { fail('信令超时'); }, 7000);
+        timer = setTimeout(function () { fail('信令超时'); }, 9000);
         p.on('error', function (e) {
           var ty = e && e.type;
           if (ty === 'peer-unavailable') {
@@ -462,6 +530,16 @@
         });
         p.on('open', function () {
           if (settled) return;
+          /* 房主也可能反过来连我（双 NAT 时常有一个方向通），所以这边也要接 */
+          p.on('connection', function (rc) {
+            wrapPeerConn(rc);
+            rc.on('open', function () {
+              if (settled) return;
+              settled = true; clear();
+              stage = 'open';
+              res(code);
+            });
+          });
           var c = p.connect(pidOf(code), { reliable: true, serialization: 'json' });
           wrapPeerConn(c);
           c.on('open', function () {
@@ -497,10 +575,25 @@
 
       function onMqGuestMsg(m) {
         if (!m || !m.k || settled) return;
+        if (m.k === 'busy') {
+          if (open) return;                 /* 已经打通了就别理这句 */
+          finish(false, '房主房里已经有人了 · 等他退出来你再进');
+          return;
+        }
+        if (m.k === 'hi') {
+          /* 房主回话了：从"敲门"变成"打洞"，顺手把等的时间放宽 */
+          if (stage !== 'mqtt-hole' && stage !== 'open') { stage = 'mqtt-hole'; status(); }
+          clearTimeout(deadline);
+          deadline = setTimeout(function () {
+            finish(false, '房主在线但两边网络打不通，换个网络再试一次');
+          }, 16000);
+          return;
+        }
         if (m.k === 'offer') {
           if (!pc) {
             clearInterval(hello);
             pc = newRtc(); st.pc = pc;
+            stage = 'mqtt-hole'; status();
             pc.onicecandidate = function (ev) {
               var c = candOf(ev);
               if (c) cli.pub('wf/' + code + '/h', { k: 'cand', c: c });
@@ -528,9 +621,19 @@
 
       cli.onReady = function () {
         cli.sub('wf/' + code + '/g');
-        cli.pub('wf/' + code + '/h', { k: 'hello' });
-        hello = setInterval(function () { cli.pub('wf/' + code + '/h', { k: 'hello' }); }, 1200);
+        st.sid = Math.random().toString(36).slice(2, 8);
+        pingHost();
+        hello = setInterval(pingHost, 900);
       };
+      /* 每条 hello 都带上自己的会话号 + PeerJS id：房主既能分清是不是同一个客人，
+         也能反过来主动连我（很多家庭宽带只允许一个方向打洞） */
+      function pingHost() {
+        if (settled || !cli.ready) return;
+        cli.pub('wf/' + code + '/h', {
+          k: 'hello', sid: st.sid, n: myName,
+          pid: (peerObj && peerObj.open && peerObj.id) ? peerObj.id : ''
+        });
+      }
 
       watch = setInterval(function () {
         if (settled) return;
@@ -539,7 +642,7 @@
 
       deadline = setTimeout(function () {
         finish(false, '房间没应答：码对不对？房主是不是关掉房间了？');
-      }, 8000);
+      }, 14000);
     });
   }
 
@@ -628,9 +731,22 @@
       return;
     }
     if (m.t === 'bye') {
-      WF.ui.toast('钓友下线了', 2200);
-      N.leave();
-      if (N.resetPanel) N.resetPanel();
+      if (role === 'host' && roomCode) {
+        /* 房主绝不能跟着掉房间，否则朋友再进来就是对着空气敲门 */
+        conn = null;
+        setOpen(false);
+        if (mqHostState) {
+          resetMqHostPc();
+          if (!mqHostState.cli || mqHostState.cli.closed) startMqHost(roomCode);
+        }
+        if (peerObj && !peerObj.open && peerObj.disconnected) { try { peerObj.reconnect(); } catch (e) { } }
+        WF.ui.toast('钓友下线了 · 房间还开着，' + roomCode + ' 等他回来', 2600);
+        status();
+      } else {
+        WF.ui.toast('房主关掉了房间', 2200);
+        N.leave();
+        if (N.resetPanel) N.resetPanel();
+      }
     }
   }
 
@@ -814,17 +930,42 @@
   }
 
   /* ---------------- 面板 ---------------- */
+  var failMsg = '', failUntil = 0;
   function status() {
     var el = $('netStatus');
     if (!el) return;
     var cls = 'net-status';
     var txt;
+    if (!open && failMsg && Date.now() < failUntil) {
+      cls += ' bad';
+      txt = '没进去 · ' + failMsg;
+      el.className = cls; el.textContent = txt;
+      var lv0 = $('netLeave'); if (lv0) lv0.hidden = !(peerObj || open || stage);
+      if ($('holdShowBtn')) $('holdShowBtn').hidden = !open;
+      var cd0 = $('netCode'); if (cd0) cd0.textContent = roomCode || '——';
+      return;
+    }
     if (open) {
       cls += ' on';
       txt = '已连上 · ' + ((peer && peer.name) || '钓友') + ' 就在你旁边';
     } else if (role === 'host' && roomCode) {
-      var via = mqHostState && mqHostState.ready ? '两条通道都挂着' : '正在连信令';
-      txt = '房间开着 · ' + roomCode + ' · ' + via + '，等朋友进来…';
+      var st = mqHostState;
+      if (st && st.phase === 'knock') {
+        cls += ' on';
+        txt = '有人在敲门 · ' + (st.guestName || '钓友') + ' 正在进来…';
+      } else if (st && st.phase === 'offer-sent') {
+        cls += ' on';
+        txt = '已给他开门 · 两边正在打洞…';
+      } else {
+        var mqOk = !!(st && st.ready && st.cli && !st.cli.closed);
+        var peerOk = !!(peerObj && peerObj.open);
+        if (mqOk && peerOk) txt = '房间开着 · ' + roomCode + ' · 两条通道都挂着，等朋友进来…';
+        else if (mqOk || peerOk) txt = '房间开着 · ' + roomCode + ' · ' + (mqOk ? '备用通道' : '主通道') + '挂着，等朋友进来…';
+        else {
+          cls += ' bad';
+          txt = '房间码 ' + roomCode + ' · 两条通道都在重连，等几秒…';
+        }
+      }
     } else if (stage === 'race') {
       txt = '两条通道同时在敲门，等房主应答…';
     } else if (stage === 'peer-signal') {
@@ -852,6 +993,21 @@
     if (cd) cd.textContent = roomCode || '——';
   }
 
+  /* 排查用：控制台里 WF.net.debug() 就能看到房主/客人各自的真实状态 */
+  N.debug = function () {
+    return {
+      role: role, code: roomCode, open: open, stage: stage,
+      peerOpen: !!(peerObj && peerObj.open),
+      mqHost: mqHostState ? {
+        ready: mqHostState.ready, phase: mqHostState.phase, sid: mqHostState.sid,
+        answered: mqHostState.answered,
+        pc: mqHostState.pc ? mqHostState.pc.connectionState : null,
+        closed: mqHostState.cli ? mqHostState.cli.closed : null
+      } : null,
+      mqGuest: mqGuest ? { ready: mqGuest.cli && mqGuest.cli.ready } : null
+    };
+  };
+
   N.open = function () {
     WF.ui.show('netScreen');
     WF.main.setPaused(true);
@@ -864,6 +1020,16 @@
 
   N.init = function () {
     myName = (WF.state.data.netName || '').trim() || '钓友';
+    /* 手机切到后台会把 WebSocket 掐掉，回来时房间看着还开着其实已经死了。
+       回到前台就自查一遍，死了就地重建，房间码不变。 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') return;
+      if (role !== 'host' || !roomCode || open) return;
+      if (!mqHostState || !mqHostState.cli || mqHostState.cli.closed) startMqHost(roomCode);
+      else if (!mqHostState.cli.ready) { try { mqHostState.cli.close(); } catch (e) { } startMqHost(roomCode); }
+      if (peerObj && peerObj.disconnected) { try { peerObj.reconnect(); } catch (e) { } }
+      status();
+    });
     var nm = $('netName');
     if (nm) {
       nm.value = myName;
@@ -946,10 +1112,13 @@
       if (mk) mk.disabled = true;
       var st = $('netStatus');
       if (st) { st.className = 'net-status'; st.textContent = '正在敲他家的门…'; }
+      failMsg = ''; failUntil = 0;
       N.joinRoom(val).then(function () {
         status();
       }).catch(function (e) {
-        WF.ui.toast('没进去：' + (e.message || e), 3600);
+        var why = (e && e.message) ? e.message : String(e);
+        failMsg = why; failUntil = Date.now() + 12000;
+        WF.ui.toast('没进去：' + why, 3600);
         status();
       }).then(function () { if (mk) mk.disabled = false; });
     }
