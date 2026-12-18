@@ -285,7 +285,13 @@ body.in-shop #shopBar{display:flex;}
 #shopShelf .sf-tab.on{
   background:rgba(216,178,106,.16);border-color:rgba(216,178,106,.6);color:#f4e3bb;
 }
-#shopShelf .sf-list{flex:1;overflow-y:auto;overflow-x:hidden;padding:6px 8px 8px;}
+/* min-height:0 是关键：flex 子项默认 min-height:auto，会被内容撑高，
+   于是清单溢出到被 overflow:hidden 的外框外面——看着就是"滑不动" */
+#shopShelf .sf-list{
+  flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:6px 8px 8px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  touch-action:pan-y;
+}
 #shopShelf .sf-row{
   display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;
   gap:2px 8px;width:100%;box-sizing:border-box;
@@ -632,8 +638,8 @@ body.in-shop #stick, body.in-shop #touchHint{ display:none !important; }
 
 /* ---------- 情境操作条：下潜 · 取消 ---------- */
 #actBar{
-  position:absolute;right:30px;bottom:96px;
-  display:none;gap:10px;z-index:6;pointer-events:auto;
+  position:absolute;left:30px;right:auto;bottom:96px;
+  display:none;gap:10px;z-index:6;pointer-events:auto;justify-content:flex-start;
 }
 #actBar.show{display:flex;}
 .act-btn{
@@ -893,7 +899,7 @@ body.in-shop #stick, body.in-shop #touchHint{ display:none !important; }
   .mk-list{max-height:38vh;}
 }
 @media (max-width:620px){
-  #actBar{bottom:150px;left:12px;right:12px;justify-content:center;}
+  #actBar{bottom:150px;left:12px;right:auto;justify-content:flex-start;}
   .act-btn{padding:8px 12px;font-size:11px;letter-spacing:1px;}
   .wh-list{grid-template-columns:1fr;padding:12px;}
   .mk-price b{font-size:20px;}
@@ -1718,7 +1724,7 @@ body.ui-busy #touchHint{ display:none !important; }
   body.touch #stick{ left:12px; bottom:calc(112px + env(safe-area-inset-bottom,0px)); width:96px; height:96px; }
   body.touch #stickKnob{ width:42px; height:42px; margin:-21px 0 0 -21px; }
   body.touch #btnTouchAct{ right:12px; width:92px; height:92px; bottom:calc(112px + env(safe-area-inset-bottom,0px)); }
-  body.touch #actBar{ left:12px; right:12px; bottom:calc(216px + env(safe-area-inset-bottom,0px)); justify-content:center; }
+  body.touch #actBar{ left:12px; right:auto; bottom:calc(216px + env(safe-area-inset-bottom,0px)); justify-content:flex-start; }
   body.touch #fightPanel{ bottom:calc(216px + env(safe-area-inset-bottom,0px)); width:min(92vw,460px); }
   body.touch #powerWrap{ bottom:calc(216px + env(safe-area-inset-bottom,0px)); width:min(84vw,340px); }
   body.touch #castHint{ top:calc(76px + env(safe-area-inset-top,0px)); font-size:11.5px; padding:7px 12px; letter-spacing:1px; }
@@ -1733,7 +1739,7 @@ body.ui-busy #touchHint{ display:none !important; }
   /* 蓄力/咬钩这两下，取消键让位给力度条和提竿提示 */
   body.touch.st-charging #actBar, body.touch.st-bite #actBar{ display:none; }
   /* 搏鱼时取消键让到右上角，别压在张力表上 */
-  body.touch.st-hooked #actBar{ top:calc(64px + env(safe-area-inset-top,0px)); bottom:auto; left:auto; right:12px; justify-content:flex-end; }
+  body.touch.st-hooked #actBar{ top:calc(64px + env(safe-area-inset-top,0px)); bottom:auto; left:12px; right:auto; justify-content:flex-start; }
 }
 
 /* 手机横握：屏只有 390 高，按钮压小、贴边，别盖装备栏 */
@@ -1742,7 +1748,7 @@ body.ui-busy #touchHint{ display:none !important; }
   body.touch #stickKnob{ width:40px; height:40px; margin:-20px 0 0 -20px; }
   body.touch #btnTouchAct{ right:12px; width:86px; height:86px; bottom:calc(56px + env(safe-area-inset-bottom,0px)); }
   body.touch #btnTouchAct b{ font-size:15px; }
-  body.touch #actBar{ left:auto; right:12px; bottom:calc(154px + env(safe-area-inset-bottom,0px)); justify-content:flex-end; }
+  body.touch #actBar{ left:12px; right:auto; bottom:calc(154px + env(safe-area-inset-bottom,0px)); justify-content:flex-start; }
   /* 面板夹在摇杆和收线键中间：左边留给走位，右边留给按住收线 */
   body.touch #fightPanel{ left:auto; right:calc(108px + env(safe-area-inset-right,0px)); bottom:calc(56px + env(safe-area-inset-bottom,0px)); width:min(54vw,440px); padding:11px 14px; }
   body.touch #powerWrap{ bottom:calc(56px + env(safe-area-inset-bottom,0px)); width:min(48vw,320px); }
@@ -1863,6 +1869,28 @@ body.ui-busy #touchDoors{ display:none !important; }
 .net-status.on{ color:#a8e0b6; border-left-color:#4e9e63; background:rgba(78,158,99,.12); }
 .net-status.bad{ color:#e6b0a4; border-left-color:#a8574a; background:rgba(168,87,74,.12); }
 
+/* 5 位房间码：像块号牌，一眼读得出来 */
+.net-code{
+  margin:2px 0 4px; padding:14px 10px 12px; text-align:center;
+  font-family:ui-monospace,Consolas,monospace; font-size:38px; font-weight:700;
+  letter-spacing:.22em; text-indent:.22em; line-height:1;
+  color:#f6e7c4; background:linear-gradient(180deg,rgba(20,32,44,.92),rgba(10,18,26,.92));
+  border:1px solid rgba(232,205,146,.42); border-radius:3px;
+  box-shadow:inset 0 0 24px rgba(0,0,0,.5), 0 3px 14px rgba(0,0,0,.35);
+}
+.net-code-in{
+  width:100%; box-sizing:border-box; padding:12px 10px; text-align:center;
+  font-family:ui-monospace,Consolas,monospace; font-size:26px; font-weight:600;
+  letter-spacing:.28em; text-indent:.28em; text-transform:uppercase;
+  color:#f6e7c4; background:rgba(0,0,0,.42);
+  border:1px solid rgba(255,255,255,.16); border-radius:3px; outline:none;
+}
+.net-code-in:focus{ border-color:rgba(232,205,146,.7); box-shadow:0 0 0 2px rgba(232,205,146,.14); }
+@media (max-width:600px){
+  .net-code{ font-size:30px; padding:12px 8px 10px; }
+  .net-code-in{ font-size:22px; }
+}
+
 /* 底栏的联机键 */
 #btnNet{ position:relative; }
 #btnNet::after{
@@ -1914,3 +1942,18 @@ body.touch #btnLook{ display:none !important; }
 /* 捧着鱼的时候，右下角的键位要留着（放鱼就靠它），别被 ui-busy 一起藏掉 */
 body.holding #touchDoors{ display:flex !important; }
 body.touch.holding #actBar{ display:none !important; }
+
+/* ============================================================
+   第 22 轮 · 情境键（取消钓鱼 / 拿起来看）统一贴左侧
+   竖屏手机要抬到摇杆上方，横握贴着摇杆的右上，绝不压住走位手指
+   ============================================================ */
+body.touch:not(.st-hooked) #actBar{
+  left:12px;right:auto;justify-content:flex-start;
+}
+@media (orientation:portrait){
+  body.touch:not(.st-hooked) #actBar{ bottom:calc(250px + env(safe-area-inset-bottom,0px)); }
+}
+@media (orientation:landscape){
+  body.touch:not(.st-hooked) #actBar{ bottom:calc(154px + env(safe-area-inset-bottom,0px)); }
+}
+body.touch.st-hooked #actBar{ left:12px;right:auto;justify-content:flex-start; }

@@ -9,14 +9,14 @@
 <title>世界海钓 · World Fishing</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="css/style.css?v=34">
-<link rel="stylesheet" href="css/theme.css?v=38">
+<link rel="stylesheet" href="css/style.css?v=35">
+<link rel="stylesheet" href="css/theme.css?v=40">
 <script>
 /* GitHub Pages 会把 index.html 缓存十分钟。玩家拿着旧页面点"进入钓场"，
    跑的还是旧脚本，表现就是"点了没反应"。这里对一次版本号，
    对不上就自动带新参数重载一次（每次版本只重载一次，不会循环）。 */
 (function () {
-  var V = 'b21';
+  var V = 'b22';
   window.WF_EXPECT = V;
   window.addEventListener('load', function () {
     try {
@@ -344,7 +344,7 @@
     </div>
   </div>
 
-  <!-- 联机：两个人各自开一个窗口，交换一次码就连上，不经过任何服务器 -->
+  <!-- 联机：房主开房拿到 5 位房间码，朋友输码即进，跨网络也能连 -->
   <div class="screen" id="netScreen">
     <div class="panel net-panel">
       <div class="panel-head">
@@ -359,21 +359,18 @@
         </div>
 
         <div class="net-step" id="netStep1" hidden>
-          <p class="net-tip">第一步：把这段<b>邀请码</b>发给朋友（微信、QQ 都行，不用怕长）。</p>
-          <textarea id="netOffer" readonly rows="4"></textarea>
-          <button class="mini-btn" id="netCopyOffer">复制邀请码</button>
-          <p class="net-tip">第二步：朋友会回你一段<b>回执码</b>，粘到这里再点连接。</p>
-          <textarea id="netAnswer" rows="4" placeholder="粘贴朋友发回来的回执码"></textarea>
-          <button class="big-btn" id="netFinish">连上他</button>
-          <button class="mini-btn ghost" data-netback>返回上一步</button>
+          <p class="net-tip">把这个 <b>5 位房间码</b>发给朋友（微信念一句就行）：</p>
+          <div class="net-code" id="netCode">——</div>
+          <p class="net-tip">他在自己那边输进去，就会走进你站的这片水边。<br>不在同一个 Wi-Fi、不在同一个城市都能连。</p>
+          <button class="mini-btn" id="netCopyOffer">复制房间码</button>
+          <button class="mini-btn ghost" data-netback>关掉房间</button>
         </div>
 
         <div class="net-step" id="netStep2" hidden>
-          <p class="net-tip">把房主发来的<b>邀请码</b>粘进来，生成回执码再发回给他。</p>
-          <textarea id="netJoinCode" rows="4" placeholder="粘贴邀请码"></textarea>
-          <button class="big-btn" id="netMakeAnswer">生成回执码</button>
-          <textarea id="netMine" rows="4" readonly hidden></textarea>
-          <button class="mini-btn" id="netCopyMine" hidden>复制回执码</button>
+          <p class="net-tip">输入朋友给你的 <b>5 位房间码</b>：</p>
+          <input class="net-code-in" id="netJoinCode" maxlength="5" placeholder="K7M2Q"
+                 autocapitalize="characters" autocomplete="off" spellcheck="false">
+          <button class="big-btn" id="netMakeAnswer">进房间</button>
           <button class="mini-btn ghost" data-netback>返回上一步</button>
         </div>
 
@@ -410,9 +407,9 @@
 <script src="js/engine/post.js?v=3"></script>
 <script src="js/engine/fishmesh.js?v=3"></script>
 <script src="js/engine/audio.js?v=4"></script>
-<script src="js/game/state.js?v=3"></script>
+<script src="js/game/state.js?v=4"></script>
 <script src="js/game/world.js?v=5"></script>
-<script src="js/game/fishing.js?v=3"></script>
+<script src="js/game/fishing.js?v=4"></script>
 <script src="js/game/inspect.js?v=3"></script>
 <script src="js/game/fishshow.js?v=3"></script>
 <script src="js/game/handhold.js?v=4"></script>
@@ -423,7 +420,8 @@
 <script src="js/game/stall.js?v=3"></script>
 <script src="js/game/dive.js?v=3"></script>
 <script src="js/game/shop.js?v=8"></script>
-<script src="js/game/net.js?v=1"></script>
-<script src="js/main.js?v=27"></script>
+<script src="js/vendor/peerjs.min.js"></script>
+<script src="js/game/net.js?v=2"></script>
+<script src="js/main.js?v=28"></script>
 </body>
 </html>

@@ -1,15 +1,14 @@
 /* ============================================================
-   联机 · 点对点直连（WebRTC DataChannel）
+   联机 · 5 位房间码 + 点对点直连
    ------------------------------------------------------------
-   为什么不走服务器：
-   这个游戏是纯静态页面（GitHub Pages），没有后端。公网的免费
-   WebSocket 中转在国内网络基本连不上，所以用 WebRTC：
-   两个人各自在自己浏览器里生成一段"码"，互相贴一次就建起
-   一条点对点数据通道，之后所有同步（走位、手里的鱼、给对面看鱼）
-   都不经过任何服务器。STUN 只用来探明各自的公网地址。
-   ------------------------------------------------------------
-   说明：家庭宽带 / 校园网绝大多数能直连；如果两边都是"对称 NAT"
-   （部分移动网络），握手会失败，面板上会明确提示。
+   这个游戏是纯静态页面（GitHub Pages），没有自己的后端。
+   所以"把人凑到一起"这一步借用 PeerJS 公共信令云
+   （0.peerjs.com，浏览器直连即可，国内外都通）：
+   房主登记一个 5 位码 → 朋友输码 → 两边的浏览器被介绍到一起，
+   之后走位、手里的鱼、互相看鱼，全部是两边浏览器直连，
+   不经过任何服务器，也不要求在同一个 Wi-Fi 下。
+   ICE 用几个能用的 STUN 探路，再用 openrelay 的 TURN 兜底，
+   这样即使两边都躲在"对称 NAT"后面也能打通。
    ============================================================ */
 (function () {
   var N = WF.net = {};
@@ -19,10 +18,21 @@
   var ICE = [
     { urls: 'stun:stun.miwifi.com:3478' },
     { urls: 'stun:stun.chat.bilibili.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' }
+    { urls: 'stun:stun.l.google.com:19302' },
+    /* 兜底中继：两边都是对称 NAT 时，光靠 STUN 打不通，走这里转一手 */
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
   ];
 
-  var pc = null, dc = null;
+  /* 信令走 PeerJS 公共云（0.peerjs.com）：它只负责把两边"介绍"到一起，
+     介绍完之后走位同步、互相看鱼全是浏览器之间的直连，不过任何服务器。
+     房间码只是 5 位，因为 PeerJS 允许我们自定义 id。 */
+  var SIGNAL = { host: '0.peerjs.com', port: 443, path: '/', secure: true, key: 'peerjs' };
+  var CODE_CH = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // 去掉 0/O/1/I，念出来不会听错
+
+  var peerObj = null;              // PeerJS 的信令连接
+  var conn = null;                 // 直连的数据通道
+  var roomCode = null;
   var role = null;                 // 'host' | 'guest'
   var open = false;
   var peer = null;                 // { name, pos, yaw, fishId, fishInfo, holding, region, inShop }
@@ -34,56 +44,44 @@
 
   N.connected = false;
 
-  /* ---------------- 码的编解码 ---------------- */
-  function enc(obj) {
-    var s = JSON.stringify(obj);
-    return btoa(unescape(encodeURIComponent(s)));
+  /* ---------------- 房间码 ---------------- */
+  function makeCode(n) {
+    var s = '';
+    for (var i = 0; i < (n || 5); i++) s += CODE_CH.charAt(Math.floor(Math.random() * CODE_CH.length));
+    return s;
   }
-  function dec(code) {
-    var s = code.replace(/\s+/g, '');
-    return JSON.parse(decodeURIComponent(escape(atob(s))));
+  function pidOf(code) { return 'wfsh' + String(code || '').toUpperCase(); }
+  function cleanCode(s) { return String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 5); }
+
+  function hasPeerJs() { return typeof window.Peer === 'function'; }
+
+  function peerOpts(extra) {
+    var o = { debug: 0, host: SIGNAL.host, port: SIGNAL.port, path: SIGNAL.path, secure: SIGNAL.secure, key: SIGNAL.key,
+      config: { iceServers: ICE }, pingInterval: 6000 };
+    if (extra) for (var k in extra) o[k] = extra[k];
+    return o;
   }
 
-  function waitIce(p) {
-    return new Promise(function (res) {
-      if (p.iceGatheringState === 'complete') return res();
-      var done = false;
-      function finish() {
-        if (done) return;
-        done = true;
-        clearTimeout(t);
-        p.removeEventListener('icegatheringstatechange', onChange);
-        res();
-      }
-      var t = setTimeout(finish, 3600);
-      function onChange() { if (p.iceGatheringState === 'complete') finish(); }
-      p.addEventListener('icegatheringstatechange', onChange);
+  /* 把 PeerJS 的数据通道包成本文件里通用的"发/收"接口 */
+  function bindConn(c) {
+    conn = c;
+    c.on('open', function () { setOpen(true); status(); });
+    c.on('data', function (d) {
+      var m = d;
+      if (typeof d === 'string') { try { m = JSON.parse(d); } catch (e) { return; } }
+      if (m && typeof m === 'object') onMsg(m);
     });
+    c.on('close', function () { if (conn === c) conn = null; setOpen(false); status(); });
+    c.on('error', function () { status(); });
+    c.on('iceStateChanged', function () { status(); });
   }
 
-  function newPc() {
-    closePc();
-    pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 2 });
-    pc.onconnectionstatechange = function () {
-      if (!pc) return;
-      var st = pc.connectionState;
-      if (st === 'connected') setOpen(true);
-      else if (st === 'failed' || st === 'disconnected' || st === 'closed') setOpen(false);
-      status();
-    };
-    pc.ondatachannel = function (e) { bindDc(e.channel); };
-    return pc;
-  }
-
-  function bindDc(ch) {
-    dc = ch;
-    dc.onopen = function () { setOpen(true); status(); };
-    dc.onclose = function () { setOpen(false); status(); };
-    dc.onmessage = function (e) {
-      var m = null;
-      try { m = JSON.parse(e.data); } catch (err) { return; }
-      onMsg(m);
-    };
+  function destroyPeer() {
+    try { if (conn) conn.close(); } catch (e) { }
+    conn = null;
+    try { if (peerObj) peerObj.destroy(); } catch (e) { }
+    peerObj = null;
+    roomCode = null;
   }
 
   function setOpen(on) {
@@ -105,51 +103,119 @@
     status();
   }
 
-  function closePc() {
-    try { if (dc) dc.close(); } catch (e) { }
-    try { if (pc) pc.close(); } catch (e) { }
-    dc = null; pc = null;
-  }
-
-  /* ---------------- 建房间 ---------------- */
-  N.createInvite = function () {
+  /* ---------------- 开房间 / 进房间 ---------------- */
+  /* 房主：向信令服务器登记一个 5 位 id，等人来敲 */
+  N.hostRoom = function () {
+    N.leave(true);
     role = 'host';
-    var p = newPc();
-    var ch = p.createDataChannel('wf', { ordered: false, maxRetransmits: 0 });
-    bindDc(ch);
-    return p.createOffer()
-      .then(function (o) { return p.setLocalDescription(o); })
-      .then(function () { return waitIce(p); })
-      .then(function () { return enc({ v: 1, t: 'o', n: myName, sdp: p.localDescription.sdp }); });
+    if (!hasPeerJs()) return Promise.reject(new Error('联机模块没加载出来，刷新一下页面'));
+    return new Promise(function (res, rej) {
+      var tries = 0, settled = false, p = null;
+      function attempt() {
+        tries++;
+        var code = makeCode(5);
+        p = new Peer(pidOf(code), peerOpts());
+        var watchdog = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          try { p.destroy(); } catch (e) { }
+          rej(new Error('信令服务器没回应，换个网络再试'));
+        }, 14000);
+
+        p.on('error', function (e) {
+          var ty = e && e.type;
+          if (!settled) {
+            /* id 撞了：换一个码接着开，不打扰用户 */
+            if (ty === 'unavailable-id' && tries < 5) {
+              try { p.destroy(); } catch (x) { }
+              return attempt();
+            }
+            settled = true;
+            clearTimeout(watchdog);
+            try { p.destroy(); } catch (x) { }
+            rej(e || new Error('开房间失败'));
+            return;
+          }
+          /* 已经开好房之后的错：只是抖一下，不打断 */
+          if (ty === 'network' || ty === 'disconnected') status();
+        });
+
+        p.on('open', function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(watchdog);
+          peerObj = p; roomCode = code;
+          p.on('connection', function (c) {
+            if (conn) { try { c.close(); } catch (e) { } return; }
+            bindConn(c);
+            status();
+          });
+          p.on('disconnected', function () {
+            /* 信令断了不影响已有直连；若还没人进来，试着连回去继续等 */
+            if (open) return;
+            try { p.reconnect(); } catch (e) { }
+          });
+          res({ code: code });
+        });
+      }
+      attempt();
+    });
   };
 
-  N.acceptInvite = function (code) {
-    var d = dec(code);
-    if (!d || !d.sdp) throw new Error('这段码不对');
-    if (d.n) peer = { name: d.n };
+  /* 客人：拿 5 位码去敲房主的门 */
+  N.joinRoom = function (raw) {
+    var code = cleanCode(raw);
+    if (code.length !== 5) return Promise.reject(new Error('房间码是 5 位，比如 K7M2Q'));
+    N.leave(true);
     role = 'guest';
-    var p = newPc();
-    return p.setRemoteDescription({ type: 'offer', sdp: d.sdp })
-      .then(function () {
-        var ch = p.createDataChannel('wf', { ordered: false, maxRetransmits: 0 });
-        bindDc(ch);
-        return p.createAnswer();
-      })
-      .then(function (a) { return p.setLocalDescription(a); })
-      .then(function () { return waitIce(p); })
-      .then(function () { return enc({ v: 1, t: 'a', n: myName, sdp: p.localDescription.sdp }); });
+    if (!hasPeerJs()) return Promise.reject(new Error('联机模块没加载出来，刷新一下页面'));
+    return new Promise(function (res, rej) {
+      var done = false;
+      var p = new Peer(peerOpts());
+      peerObj = p;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        try { p.destroy(); } catch (e) { }
+        peerObj = null;
+        rej(new Error('房间没找到：码对不对？房主是不是把房间关掉了？'));
+      }, 24000);
+
+      function fail(msg) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { p.destroy(); } catch (e) { }
+        peerObj = null;
+        rej(new Error(msg));
+      }
+
+      p.on('error', function (e) {
+        var ty = e && e.type;
+        if (ty === 'peer-unavailable') return fail('没找到这个房间，检查一下 5 位码');
+        if (ty === 'network') return fail('连不上信令服务器，换个网络再试');
+        if (!done) status();
+      });
+
+      p.on('open', function () {
+        if (done) return;
+        var c = p.connect(pidOf(code), { reliable: true, serialization: 'json' });
+        bindConn(c);
+        c.on('open', function () {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          roomCode = code;
+          res(code);
+        });
+        status();
+      });
+    });
   };
 
-  N.finishInvite = function (code) {
-    var d = dec(code);
-    if (!d || !d.sdp) throw new Error('这段码不对');
-    if (d.n) { if (!peer) peer = {}; peer.name = d.n; }
-    return pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
-  };
-
-  N.leave = function () {
-    send({ t: 'bye' });
-    closePc();
+  N.leave = function (silent) {
+    if (!silent && open) send({ t: 'bye' });
+    destroyPeer();
     setOpen(false);
     peer = null;
     if (avatar) avatar.show(false);
@@ -158,8 +224,8 @@
 
   /* ---------------- 消息 ---------------- */
   function send(obj) {
-    if (!dc || dc.readyState !== 'open') return;
-    try { dc.send(JSON.stringify(obj)); } catch (e) { }
+    if (!conn || !conn.open) return;
+    try { conn.send(obj); } catch (e) { }
   }
 
   function myFish() {
@@ -205,6 +271,7 @@
       peer.name = m.n || '钓友';
       if (avatar) avatar.setName(peer.name);
       WF.ui.toast('钓友「' + peer.name + '」接上了', 2400);
+      status();
       hello();
       return;
     }
@@ -232,6 +299,7 @@
     if (m.t === 'bye') {
       WF.ui.toast('钓友下线了', 2200);
       N.leave();
+      if (N.resetPanel) N.resetPanel();
     }
   }
 
@@ -394,7 +462,10 @@
         var raising = performance.now() < raiseUntil;
         fishHolder.position.set(0, raising ? 1.42 : 1.02, raising ? 0.36 : 0.30);
         fishHolder.rotation.x = raising ? -0.5 : 0;
-        g.visible = !!(open && !p.inShop);
+        /* 只在他和我在同一片水域时才站得出来，避免出现"人在别的钓场却飘在眼前" */
+        var myRegion = (WF.world && WF.world.region && WF.world.region.id) || '';
+        var samePlace = !p.region || !myRegion || p.region === myRegion;
+        g.visible = !!(open && !p.inShop && samePlace);
       },
       tick: function (t) {
         if (!g.visible) return;
@@ -417,29 +488,23 @@
     if (!el) return;
     var cls = 'net-status';
     var txt;
-    if (open) { cls += ' on'; txt = '已连接 · ' + ((peer && peer.name) || '钓友'); }
-    else if (pc && pc.connectionState === 'connecting') { txt = '正在打通线路…'; }
-    else if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'disconnected')) {
-      cls += ' bad';
-      txt = '没打通：两边可能都在"对称 NAT"后面，换个网络（手机热点）再试一次';
-    } else { txt = '还没连上'; }
+    if (open) {
+      cls += ' on';
+      txt = '已连上 · ' + ((peer && peer.name) || '钓友') + ' 就在你旁边';
+    } else if (role === 'host' && roomCode) {
+      txt = '房间开着 · 房间码 ' + roomCode + ' · 等朋友进来…';
+    } else if (role === 'guest' && peerObj) {
+      txt = '正在敲他家的门…';
+    } else {
+      txt = '还没连上';
+    }
     el.className = cls;
     el.textContent = txt;
     var lv = $('netLeave');
-    if (lv) lv.hidden = !(pc || open);
-    $('holdShowBtn') && ($('holdShowBtn').hidden = !open);
-  }
-
-  function copyText(ta) {
-    if (!ta) return;
-    ta.removeAttribute('readonly');
-    ta.select();
-    ta.setSelectionRange(0, ta.value.length);
-    var ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { }
-    if (!ok && navigator.clipboard) navigator.clipboard.writeText(ta.value).catch(function () { });
-    ta.setAttribute('readonly', 'readonly');
-    WF.ui.toast(ok || navigator.clipboard ? '已复制，发给朋友就行' : '长按选全选，手动复制一下', 2400);
+    if (lv) lv.hidden = !(peerObj || open);
+    if ($('holdShowBtn')) $('holdShowBtn').hidden = !open;
+    var cd = $('netCode');
+    if (cd) cd.textContent = roomCode || '——';
   }
 
   N.open = function () {
@@ -472,14 +537,18 @@
     if (host) host.onclick = function () {
       WF.audio.click();
       host.disabled = true;
-      N.createInvite().then(function (code) {
+      var st = $('netStatus');
+      if (st) { st.className = 'net-status'; st.textContent = '正在开房间…'; }
+      N.hostRoom().then(function (r) {
         $('netActions').hidden = true;
         $('netStep1').hidden = false;
         $('netStep2').hidden = true;
-        $('netOffer').value = code;
+        var cd = $('netCode'); if (cd) cd.textContent = r.code;
         status();
+        WF.ui.toast('房间开好了，把 ' + r.code + ' 发给朋友', 3000);
       }).catch(function (e) {
-        WF.ui.toast('生成邀请码失败：' + (e.message || e), 3000);
+        WF.ui.toast('开房间失败：' + (e.message || e), 3400);
+        status();
       }).then(function () { host.disabled = false; });
     };
     if (join) join.onclick = function () {
@@ -487,65 +556,80 @@
       $('netActions').hidden = true;
       $('netStep1').hidden = true;
       $('netStep2').hidden = false;
+      var jc = $('netJoinCode');
+      if (jc) { jc.value = ''; setTimeout(function () { try { jc.focus(); } catch (e) { } }, 60); }
       status();
     };
 
+    var jcIn = $('netJoinCode');
+    if (jcIn) {
+      jcIn.addEventListener('input', function () {
+        var v = cleanCode(jcIn.value);
+        if (jcIn.value !== v) jcIn.value = v;
+      });
+      jcIn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); $('netMakeAnswer') && $('netMakeAnswer').click(); }
+      });
+    }
+
     var co = $('netCopyOffer');
-    if (co) co.onclick = function () { WF.audio.click(); copyText($('netOffer')); };
-    var cm = $('netCopyMine');
-    if (cm) cm.onclick = function () { WF.audio.click(); copyText($('netMine')); };
+    if (co) co.onclick = function () {
+      WF.audio.click();
+      var code = roomCode || '';
+      if (!code) return;
+      var ok = false;
+      if (navigator.clipboard) { navigator.clipboard.writeText(code).then(function () { }, function () { }); ok = true; }
+      if (!ok) {
+        var ta = document.createElement('textarea');
+        ta.value = code; document.body.appendChild(ta); ta.select();
+        try { ok = document.execCommand('copy'); } catch (e) { }
+        document.body.removeChild(ta);
+      }
+      WF.ui.toast(ok ? ('已复制房间码 ' + code) : ('房间码是 ' + code + '，手动念给朋友'), 2600);
+    };
 
     var fin = $('netFinish');
-    if (fin) fin.onclick = function () {
-      var code = ($('netAnswer').value || '').trim();
-      if (!code) { WF.ui.toast('先把回执码贴进来', 2000); return; }
-      WF.audio.click();
-      try {
-        N.finishInvite(code).catch(function (e) { WF.ui.toast('连接失败：' + (e.message || e), 3000); });
-      } catch (e) { WF.ui.toast('回执码不对：' + (e.message || e), 3000); }
-    };
+    if (fin) fin.onclick = function () { joinByCode(); };
 
     var mk = $('netMakeAnswer');
-    if (mk) mk.onclick = function () {
-      var code = ($('netJoinCode').value || '').trim();
-      if (!code) { WF.ui.toast('先把房主的邀请码贴进来', 2000); return; }
+    if (mk) mk.onclick = function () { joinByCode(); };
+
+    function joinByCode() {
+      var val = cleanCode(($('netJoinCode') || {}).value || '');
+      if (val.length !== 5) { WF.ui.toast('房间码是 5 位，比如 K7M2Q', 2400); return; }
       WF.audio.click();
-      mk.disabled = true;
-      try {
-        N.acceptInvite(code).then(function (ans) {
-          $('netMine').hidden = false;
-          $('netMine').value = ans;
-          $('netCopyMine').hidden = false;
-          status();
-          WF.ui.toast('回执码好了，复制发回给房主', 2600);
-        }).catch(function (e) {
-          WF.ui.toast('生成回执码失败：' + (e.message || e), 3000);
-        }).then(function () { mk.disabled = false; });
-      } catch (e) {
-        mk.disabled = false;
-        WF.ui.toast('邀请码不对：' + (e.message || e), 3000);
-      }
-    };
+      if (mk) mk.disabled = true;
+      var st = $('netStatus');
+      if (st) { st.className = 'net-status'; st.textContent = '正在敲他家的门…'; }
+      N.joinRoom(val).then(function () {
+        status();
+      }).catch(function (e) {
+        WF.ui.toast('没进去：' + (e.message || e), 3600);
+        status();
+      }).then(function () { if (mk) mk.disabled = false; });
+    }
+
+    function resetPanel() {
+      N.leave(true);
+      $('netActions').hidden = false;
+      $('netStep1').hidden = true;
+      $('netStep2').hidden = true;
+      var cd = $('netCode'); if (cd) cd.textContent = '——';
+      var j = $('netJoinCode'); if (j) j.value = '';
+      status();
+    }
+    N.resetPanel = resetPanel;
 
     var lv = $('netLeave');
-    if (lv) lv.onclick = function () { WF.audio.click(); N.leave(); };
+    if (lv) lv.onclick = function () {
+      WF.audio.click();
+      WF.ui.toast('已断开，房间关掉了', 2000);
+      resetPanel();
+    };
 
     /* 返回上一步：把面板恢复成"创建 / 加入"两个按钮 */
     document.querySelectorAll('[data-netback]').forEach(function (b) {
-      b.onclick = function () {
-        WF.audio.click();
-        closePc();
-        setOpen(false);
-        $('netActions').hidden = false;
-        $('netStep1').hidden = true;
-        $('netStep2').hidden = true;
-        var o = $('netOffer'); if (o) o.value = '';
-        var a = $('netAnswer'); if (a) a.value = '';
-        var j = $('netJoinCode'); if (j) j.value = '';
-        var m = $('netMine'); if (m) { m.value = ''; m.hidden = true; }
-        var cm = $('netCopyMine'); if (cm) cm.hidden = true;
-        status();
-      };
+      b.onclick = function () { WF.audio.click(); resetPanel(); };
     });
 
     var hs = $('holdShowBtn');

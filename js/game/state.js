@@ -118,6 +118,13 @@
     S.save();
     return true;
   };
+  /* 收竿时把这一粒饵"捡回来"（只有一半概率能捡到，见 fishing.cancel） */
+  S.returnBait = function (id) {
+    id = id || S.data.bait;
+    S.data.baits[id] = (S.data.baits[id] || 0) + 1;
+    S.save();
+    return true;
+  };
 
   /* 等级 */
   S.xpForLevel = function (lv) { return Math.round(120 * Math.pow(lv - 1, 1.85)); };

@@ -5,7 +5,7 @@
   var U = WF.util;
   var main = WF.main = {};
   /* 版本口径：index.html 顶上的内联脚本会用这个值判断"是不是拿到了旧页面" */
-  main.build = 'b21';
+  main.build = 'b22';
   var paused = false;
   var clock = null, running = false;
   var canvas = null;

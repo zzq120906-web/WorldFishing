@@ -59,11 +59,18 @@
   F.cancel = function () {
     if (!F.canCancel()) return false;
     var was = F.state;
+    /* 饵料在出手那一刻就已经扣掉了。收竿时只有一半概率能把它从钩上摘下来，
+       另一半其实已经泡散了——这样"随手一抛再取消"不再是无成本的。 */
+    var baitBack = false;
+    if (was !== 'charging' && WF.state && WF.state.returnBait && Math.random() < 0.5) {
+      baitBack = !!WF.state.returnBait();
+    }
     F.reset();
     WF.audio.stopReel();
     if (was === 'hooked') WF.ui.toast('剪断线，放它走了', 1600);
-    else if (was === 'charging') WF.ui.toast('把竿收了回来', 1200);
-    else WF.ui.toast('收竿，不钓了', 1200);
+    else if (was === 'charging') WF.ui.toast('把竿收了回来，饵还在钩上', 1500);
+    else if (baitBack) WF.ui.toast('收竿 · 从钩上摘回一粒饵', 1700);
+    else WF.ui.toast('收竿 · 这粒饵泡散了', 1500);
     return true;
   };
 
