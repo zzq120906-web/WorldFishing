@@ -4,6 +4,11 @@
 (function () {
   var A = WF.audio = {};
   var ctx = null, master = null, ambientGain = null, noiseBuf = null, started = false;
+  /* 音频是最容易"整块挂掉"的一环：iOS 上一个页面能开的 AudioContext 有上限，
+     刷新几次之后 new AudioContext() 会直接抛异常。以前这行没兜住，
+     异常会顺着"点进入钓场"的事件处理函数往上冒，结果按钮点了像没点一样。
+     这里把整个音频模块做成"挂了就静音"，绝不拖累游戏本身。 */
+  var dead = false;
 
   function makeNoise(sec) {
     var n = ctx.sampleRate * sec;
@@ -16,49 +21,63 @@
   }
 
   A.init = function () {
-    if (ctx) return;
+    if (ctx || dead) return;
     var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    ctx = new AC();
-    master = ctx.createGain();
-    master.gain.value = 0.7;
-    master.connect(ctx.destination);
-    noiseBuf = makeNoise(3);
+    if (!AC) { dead = true; return; }
+    try {
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.7;
+      master.connect(ctx.destination);
+      noiseBuf = makeNoise(3);
+    } catch (e) {
+      dead = true;
+      ctx = null; master = null; noiseBuf = null;
+      if (window.console) console.warn('音频不可用，游戏静音继续', e && e.message);
+    }
   };
 
   A.resume = function () {
-    A.init();
-    if (ctx && ctx.state === 'suspended') ctx.resume();
+    try {
+      A.init();
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+    } catch (e) { dead = true; }
   };
 
   A.setVolume = function (v) { if (master) master.gain.value = v; };
 
   /* 环境：海浪 */
   A.startAmbient = function (region) {
-    A.init();
-    if (!ctx || started) { if (ambientGain) A.setAmbient(region); return; }
-    started = true;
-    var src = ctx.createBufferSource();
-    src.buffer = noiseBuf;
-    src.loop = true;
-    var lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 620;
-    var hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 90;
-    ambientGain = ctx.createGain();
-    ambientGain.gain.value = 0.0;
-    src.connect(hp); hp.connect(lp); lp.connect(ambientGain); ambientGain.connect(master);
-    src.start(0);
-    /* 缓慢起伏 */
-    var lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.11;
-    var lg = ctx.createGain();
-    lg.gain.value = 0.05;
-    lfo.connect(lg); lg.connect(ambientGain.gain);
-    lfo.start(0);
-    A.setAmbient(region);
+    try {
+      A.init();
+      if (!ctx || started) { if (ambientGain) A.setAmbient(region); return; }
+      started = true;
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      src.loop = true;
+      var lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 620;
+      var hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 90;
+      ambientGain = ctx.createGain();
+      ambientGain.gain.value = 0.0;
+      src.connect(hp); hp.connect(lp); lp.connect(ambientGain); ambientGain.connect(master);
+      src.start(0);
+      /* 缓慢起伏 */
+      var lfo = ctx.createOscillator();
+      lfo.frequency.value = 0.11;
+      var lg = ctx.createGain();
+      lg.gain.value = 0.05;
+      lfo.connect(lg); lg.connect(ambientGain.gain);
+      lfo.start(0);
+      A.setAmbient(region);
+    } catch (e) {
+      dead = true;
+      started = false;
+      ambientGain = null;
+    }
   };
 
   A.setAmbient = function (region) {

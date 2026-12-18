@@ -9,8 +9,8 @@
 <title>世界海钓 · World Fishing</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="css/style.css">
-<link rel="stylesheet" href="css/theme.css?v=32">
+<link rel="stylesheet" href="css/style.css?v=34">
+<link rel="stylesheet" href="css/theme.css?v=38">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -101,9 +101,23 @@
   <div id="shopHint"><b>E</b> 走进船具店</div>
   <div id="shopTip"></div>
   <div id="shopCard"></div>
+  <!-- 货架清单：手指点一行就能看详情付钱，不必精确戳中货架上那根竿 -->
+  <div id="shopShelf">
+    <div class="sf-head">
+      <span class="sf-title">船具店 · 货架</span>
+      <button class="sf-cls" id="btnShelfClose" type="button">收起</button>
+    </div>
+    <div class="sf-tabs">
+      <button class="sf-tab on" type="button" data-tab="rod">鱼竿</button>
+      <button class="sf-tab" type="button" data-tab="bait">鱼饵</button>
+    </div>
+    <div class="sf-list" id="shopShelfList"></div>
+    <div class="sf-foot">按价格排好了，点一行看详情</div>
+  </div>
   <div id="shopBar">
     <button class="shop-out" id="btnShopOut"><b>E</b> 出门</button>
-    <span class="shop-note">点货架上的鱼竿 / 鱼饵付钱，柜台上方是价目</span>
+    <button class="shelf-btn" id="btnShelf"><b>F</b> 货架清单</button>
+    <span class="shop-note">点左边清单挑货，或直接点店里货架上的货 · 柜台上方是价目</span>
     <span class="shop-wallet" id="shopWallet"><i>金币</i><b>0</b></span>
   </div>
   <div id="fade"></div>
@@ -113,10 +127,10 @@
     <div class="intro-inner">
       <div class="kicker">WORLD FISHING</div>
       <h1>世界海钓</h1>
-      <p class="lead">从舟山的黄昏礁石，到马里亚纳的黑色断崖。<br>七十种鱼，七片水域，一根竿。</p>
+      <p class="lead">从舟山的黄昏礁石，到马里亚纳的黑色断崖。<br>九十六种鱼，七片水域，一根竿。</p>
       <div class="intro-stats">
         <div><b>7</b><span>片钓场</span></div>
-        <div><b>70</b><span>种鱼类</span></div>
+        <div><b>96</b><span>种鱼类</span></div>
         <div><b>5</b><span>品质等级</span></div>
       </div>
       <button class="big-btn" id="btnStart">进入钓场</button>
@@ -350,7 +364,14 @@
     </div>
   </div>
 
-  <div id="loading"><div class="spinner"></div><span>正在抵达钓场…</span></div>
+  <!-- 载入进度：真人看得懂的四步，不转圈糊弄 -->
+  <div id="loading">
+    <div class="ld-box">
+      <div class="ld-title" id="ldTitle">正在抵达钓场</div>
+      <div class="ld-bar"><i id="ldFill"></i></div>
+      <div class="ld-foot"><span id="ldStep">收拾渔具…</span><b id="ldPct">0%</b></div>
+    </div>
+  </div>
 
 </div>
 
@@ -369,21 +390,21 @@
 <script src="js/engine/water.js?v=3"></script>
 <script src="js/engine/post.js?v=3"></script>
 <script src="js/engine/fishmesh.js?v=3"></script>
-<script src="js/engine/audio.js?v=3"></script>
+<script src="js/engine/audio.js?v=4"></script>
 <script src="js/game/state.js?v=3"></script>
-<script src="js/game/world.js?v=3"></script>
+<script src="js/game/world.js?v=5"></script>
 <script src="js/game/fishing.js?v=3"></script>
 <script src="js/game/inspect.js?v=3"></script>
 <script src="js/game/fishshow.js?v=3"></script>
 <script src="js/game/handhold.js?v=4"></script>
-<script src="js/game/ui.js?v=4"></script>
+<script src="js/game/ui.js?v=5"></script>
 <script src="js/game/warehouse.js?v=4"></script>
 <script src="js/game/market.js?v=3"></script>
 <script src="js/game/salvage.js?v=3"></script>
 <script src="js/game/stall.js?v=3"></script>
 <script src="js/game/dive.js?v=3"></script>
-<script src="js/game/shop.js?v=3"></script>
+<script src="js/game/shop.js?v=8"></script>
 <script src="js/game/net.js?v=1"></script>
-<script src="js/main.js?v=25"></script>
+<script src="js/main.js?v=26"></script>
 </body>
 </html>

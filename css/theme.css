@@ -245,6 +245,80 @@ body.in-shop #shopBar{display:flex;}
   background:linear-gradient(180deg,#e8cd92,var(--accent));color:#1b1408;font-size:11px;
 }
 .shop-note{font-size:11px;letter-spacing:1.6px;color:rgba(230,220,196,.55);}
+.shelf-btn{
+  display:flex;align-items:center;gap:8px;
+  padding:9px 16px;font-size:12px;letter-spacing:2px;cursor:pointer;border-radius:2px;
+  background:rgba(216,178,106,.12);border:1px solid rgba(216,178,106,.42);color:#f0dfb6;
+}
+.shelf-btn b{
+  display:inline-grid;place-items:center;width:19px;height:19px;border-radius:3px;
+  background:linear-gradient(180deg,#e8cd92,var(--accent));color:#1b1408;font-size:11px;
+}
+.shelf-btn:hover{background:rgba(216,178,106,.24);}
+
+/* 货架清单：像船具店的账本，一竖排货品，手指点一行就行。
+   类名统一 sf- 前缀，别跟别处已有的 .sh- 撞车 */
+#shopShelf{
+  position:absolute;left:20px;top:82px;bottom:84px;width:308px;
+  display:none;flex-direction:column;z-index:8;
+  background:linear-gradient(180deg, rgba(26,20,14,.97), rgba(11,8,6,.98));
+  border:1px solid var(--wood-edge);border-radius:3px;
+  box-shadow:0 20px 52px rgba(0,0,0,.66), inset 0 1px 0 rgba(255,225,170,.07);
+  overflow:hidden;
+}
+#shopShelf.show{display:flex;}
+#shopShelf .sf-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:12px 13px 8px;border-bottom:1px solid rgba(216,178,106,.16);
+}
+#shopShelf .sf-title{font-size:12px;letter-spacing:3px;color:#e6d6ae;}
+#shopShelf .sf-cls{
+  padding:4px 9px;font-size:11px;letter-spacing:1px;cursor:pointer;border-radius:2px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(216,178,106,.3);color:#cbb894;
+}
+#shopShelf .sf-cls:hover{background:rgba(216,178,106,.18);color:#f4e6c4;}
+#shopShelf .sf-tabs{display:flex;gap:6px;padding:9px 13px 4px;}
+#shopShelf .sf-tab{
+  flex:1;padding:7px 0;font-size:12px;letter-spacing:2px;cursor:pointer;border-radius:2px;
+  background:transparent;border:1px solid rgba(216,178,106,.22);color:#a9967a;
+}
+#shopShelf .sf-tab.on{
+  background:rgba(216,178,106,.16);border-color:rgba(216,178,106,.6);color:#f4e3bb;
+}
+#shopShelf .sf-list{flex:1;overflow-y:auto;overflow-x:hidden;padding:6px 8px 8px;}
+#shopShelf .sf-row{
+  display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;
+  gap:2px 8px;width:100%;box-sizing:border-box;
+  padding:9px 10px;margin-bottom:5px;text-align:left;cursor:pointer;
+  background:rgba(255,255,255,.035);border:1px solid rgba(216,178,106,.14);
+  border-left:2px solid rgba(216,178,106,.3);border-radius:2px;
+  color:#eadfc6;transition:background .12s,border-color .12s,transform .12s;
+}
+#shopShelf .sf-row:hover,#shopShelf .sf-row:active{
+  background:rgba(216,178,106,.16);border-color:rgba(216,178,106,.5);transform:translateX(2px);
+}
+#shopShelf .sf-row.up{border-left-color:#7fb08a;}
+#shopShelf .sf-row.own{border-left-color:#9aa7b4;}
+#shopShelf .sf-row.cur{border-left-color:#e0bd7c;background:rgba(216,178,106,.1);}
+#shopShelf .sf-name{font-size:13px;letter-spacing:.6px;color:#f2e7d0;}
+#shopShelf .sf-name em{
+  font-style:normal;font-size:9px;letter-spacing:1px;color:#d8b26a;margin-left:7px;opacity:.85;
+}
+#shopShelf .sf-name em b{font-weight:400;color:#e6bf72;}
+#shopShelf .sf-name em i{font-style:normal;color:rgba(216,178,106,.28);}
+#shopShelf .sf-tag{grid-row:2;grid-column:1;font-size:10px;letter-spacing:1.4px;color:#8f9ba6;}
+#shopShelf .sf-row.up .sf-tag{color:#8dc59a;}
+#shopShelf .sf-row.cur .sf-tag{color:#e0bd7c;}
+#shopShelf .sf-price{
+  grid-row:1 / span 2;grid-column:2;align-self:center;
+  font-size:13px;font-variant-numeric:tabular-nums;color:#f0c874;white-space:nowrap;
+}
+#shopShelf .sf-per{font-size:9px;letter-spacing:.5px;color:rgba(240,200,116,.55);margin-left:2px;}
+#shopShelf .sf-row.poor .sf-price{color:#b8776a;}
+#shopShelf .sf-foot{
+  padding:8px 13px 10px;font-size:10px;letter-spacing:1.6px;color:rgba(230,220,196,.4);
+  border-top:1px solid rgba(216,178,106,.12);
+}
 
 /* 店内常驻钱包：HUD 被隐藏以后，玩家在店里必须随时看得见自己有多少钱 */
 .shop-wallet{
@@ -495,6 +569,16 @@ body.in-shop #stick, body.in-shop #touchHint{ display:none !important; }
   .shop-wallet{ padding:6px 11px 7px;gap:6px; }
   .shop-wallet i{ display:none; }
   .shop-wallet b{ font-size:16px; }
+  .shop-out,.shelf-btn{ padding:8px 12px;font-size:11px;letter-spacing:1px; }
+  /* 手机上的货架铺满中间那块，一行货品够高才好按 */
+  #shopShelf{
+    left:8px;right:8px;top:60px;bottom:70px;width:auto;
+    box-shadow:0 12px 40px rgba(0,0,0,.7);
+  }
+  #shopShelf .sf-row{ padding:11px;min-height:52px; }
+  #shopShelf .sf-name{ font-size:14px; }
+  #shopShelf .sf-price{ font-size:14px; }
+  #shopShelf .sf-tab{ padding:9px 0;font-size:13px; }
 }
 
 /* 竖屏手机：底栏改成两行、摇杆上移、提示别压按钮 */

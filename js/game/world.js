@@ -14,7 +14,7 @@
   W.reflectionEnabled = true;
 
   var reflectionRT = null, reflectCam = null;
-  var water = null, sky = null, terrain = null, props = null, sun = null, hemi = null;
+  var water = null, sky = null, terrain = null, props = null, sun = null, hemi = null, sunDir = null;
   var rodGroup = null, rodTipObj = null, lineGeo = null, lineMesh = null;
   var floatGroup = null, ripples = [], fishGroup = null;
   var hookGroup = null, baitAtHook = null, rodBait = null, findSpotMesh = null, baitId = null;
@@ -346,7 +346,9 @@
   };
 
   /* ---------------- 区域加载 ---------------- */
-  W.loadRegion = function (region, spot) {
+  /* 分四步铺场景：天空与光 → 地形与道具 → 水面 → 相机与岸边建筑。
+     main.travelTo 会在每一步之间让出一次帧，进度条才真的能走起来。 */
+  function stepScene(region, spot) {
     W.region = region;
     spotIndex = spot || 0;
     var scene = new THREE.Scene();
@@ -362,7 +364,7 @@
     scene.environment = sky.environment;
 
     /* 光 */
-    var sunDir = sky.sunDir;
+    sunDir = sky.sunDir;
     sun = new THREE.DirectionalLight(new THREE.Color(env.sun.color), env.sun.intensity);
     sun.position.copy(sunDir).multiplyScalar(160);
     sun.castShadow = true;
@@ -379,6 +381,11 @@
       new THREE.Color(env.sky.horizon), new THREE.Color(env.ground.rock), 0.34
     );
     scene.add(hemi);
+
+  }
+
+  function stepLand(region, spot) {
+    var scene = W.scene;
 
     /* 建筑平台：先把三处建筑的位置算出来，让地形在它们脚下是平的。
        不然屋子按固定 y 放下去，在这片斜沙滩上必然一侧埋进沙里、一侧悬空 */
@@ -398,6 +405,11 @@
     var distant = WF.buildDistant(region);
     scene.add(distant);
 
+  }
+
+  function stepWater(region) {
+    var scene = W.scene;
+
     /* 水面 */
     var fullW = Math.floor(window.innerWidth * W.renderer.getPixelRatio());
     var fullH = Math.floor(window.innerHeight * W.renderer.getPixelRatio());
@@ -405,6 +417,11 @@
     water.material.uniforms.uSkyCube.value = sky.background;
     scene.add(water);
     W.water = water;
+
+  }
+
+  function stepFinish(region, spot) {
+    var scene = W.scene;
 
     /* 相机与鱼竿 */
     scene.add(W.camera);
@@ -464,7 +481,23 @@
     /* 新场景里鱼竿是新建的，竿尖上的饵要重挂一次 */
     W.equipBaitMesh();
     W.setRodBaitVisible(true);
+  }
+
+  /* 一次性铺完（原来的行为，给需要同步载入的地方用） */
+  W.loadRegion = function (region, spot) {
+    stepScene(region, spot);
+    stepLand(region, spot);
+    stepWater(region);
+    stepFinish(region, spot);
   };
+
+  /* 分步版：每一步都很重，中间必须让出帧，进度条才不会卡在 0% */
+  W.regionSteps = [
+    { p: 0.30, label: '铺开天空与日光', run: stepScene },
+    { p: 0.58, label: '堆海岸、礁石和道具', run: stepLand },
+    { p: 0.80, label: '注入海水与倒影', run: stepWater },
+    { p: 0.96, label: '搭岸边的小木屋和摊位', run: stepFinish }
+  ];
 
   function applyCamera() {
     if (W.freeCam) return;
@@ -904,6 +937,8 @@
 
   W.render = function (dt) {
     var renderer = W.renderer;
+    /* 分帧建场景时，水面/鱼竿还没造出来这一帧就会轮到渲染，直接跳过 */
+    if (!water || !rodGroup) return;
     updateReflectCam();
 
     /* 反射通道：裁剪水面以下 */

@@ -139,8 +139,31 @@
     toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, ms || 2000);
   };
 
-  ui.loading = function (on) {
-    if (on) el.loading.classList.add('show'); else el.loading.classList.remove('show');
+  /* 加载层：传 false 关掉；传数字就是"做到百分之多少了"，顺带说一句正在做什么。
+     进度只往前走，不会因为某一步长得快就跳回去。 */
+  var ldShown = -1;
+  ui.loading = function (on, pct, label) {
+    if (!el.loading) return;
+    if (!on) {
+      el.loading.classList.remove('show');
+      document.body.classList.remove('loading-on');
+      ldShown = -1;
+      return;
+    }
+    el.loading.classList.add('show');
+    document.body.classList.add('loading-on');
+    if (typeof pct !== 'number') { ldShown = 0; pct = 0; }
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+    if (pct < ldShown) pct = ldShown;
+    ldShown = pct;
+    var fill = document.getElementById('ldFill');
+    if (fill) fill.style.width = pct + '%';
+    var num = document.getElementById('ldPct');
+    if (num) num.textContent = pct + '%';
+    if (label) {
+      var st = document.getElementById('ldStep');
+      if (st) st.textContent = label;
+    }
   };
 
   /* ---------------- HUD ---------------- */

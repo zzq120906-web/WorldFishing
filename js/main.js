@@ -8,6 +8,7 @@
   var clock = null, running = false;
   var canvas = null;
   var travelLock = false;
+  var travelGuard = 0;
   var renderScale = 1;
 
   main.init = function () {
@@ -29,11 +30,24 @@
     bindInput();
     applyTouchCopy();
 
-    document.getElementById('btnStart').onclick = function () {
-      WF.audio.resume();
-      WF.audio.startAmbient(WF.REGION_BY_ID.zhoushan);
-      WF.ui.hide('intro');
-      main.travelTo('zhoushan');
+    var started = false;
+    function enterLake() {
+      if (started) return;
+      started = true;
+      /* 先把开场收起来：音效/环境声是最容易在手机上报错的一环，
+         它挂了也不能让"进入钓场"整个失效（点了没反应就是这么来的） */
+      try { WF.ui.hide('intro'); } catch (e) { }
+      try {
+        WF.audio.resume();
+        WF.audio.startAmbient(WF.REGION_BY_ID.zhoushan);
+      } catch (e) { console.warn('音频不可用，静音继续', e); }
+      try {
+        main.travelTo('zhoushan');
+      } catch (e) {
+        console.error(e);
+        WF.ui.toast('进入钓场失败：' + (e && e.message ? e.message : e), 4000);
+        WF.ui.loading(false);
+      }
       /* 进入钓场就试着锁鼠标：锁定后视角能无限转，不受屏幕边界限制 */
       setTimeout(function () { tryLockLook(); }, 700);
       setTimeout(function () {
@@ -42,7 +56,19 @@
           ? '咬钩时轻点画面就能提竿，不用找按键'
           : '按住左键蓄力 · 移动鼠标转头 · 右键拖动也行 · Esc 解锁光标', WF.isTouch ? 3200 : 4200);
       }, 1800);
-    };
+    }
+
+    document.getElementById('btnStart').onclick = enterLake;
+    /* 手机上偶发"点了没反应"：按钮上再加一套指针事件兜底，
+       整张开场图也能点进去，不必非戳中那颗按钮 */
+    var introEl = document.getElementById('intro');
+    if (introEl) {
+      introEl.addEventListener('pointerup', function (e) {
+        if (e.target && e.target.closest && e.target.closest('#btnStart')) return;
+        if (e.target && e.target.tagName === 'A') return;
+        enterLake();
+      });
+    }
 
     window.addEventListener('resize', function () {
       WF.world.resize();
@@ -84,29 +110,57 @@
     if (!r) return;
     if (!WF.state.regionUnlocked(id)) { WF.ui.toast('该水域尚未解锁'); return; }
     travelLock = true;
-    WF.ui.closeAll();
-    WF.ui.loading(true);
-    WF.fishing.reset();
-    WF.world.hideFish();
-    WF.audio.setAmbient(r);
-    WF.audio.startAmbient(r);
+    /* 任何一步挂掉都不能把玩家锁死在加载层里 */
+    try { WF.ui.closeAll(); } catch (e) { console.warn(e); }
+    WF.ui.loading(true, 5, '收拾渔具，把旧钓场收起来');
+    try { WF.fishing.reset(); WF.world.hideFish(); } catch (e) { }
+    try { WF.audio.setAmbient(r); WF.audio.startAmbient(r); } catch (e) { }
 
-    setTimeout(function () {
-      try {
-        WF.world.loadRegion(r, 0);
-        WF.world.reflectionEnabled = WF.state.data.settings.reflect !== false;
-        WF.world.post.setOptions({ exposure: r.id === 'reef' ? 0.94 : r.id === 'abyss' ? 0.8 : 0.86 });
-        document.body.setAttribute('data-region', r.id);
-        WF.ui.updateHud();
-        WF.fishing.reset();
-        main.setPaused(false);
-      } catch (e) {
-        console.error(e);
-        WF.ui.toast('加载失败：' + e.message, 4000);
+    var steps = (WF.world.regionSteps || []).slice();
+    var i = 0;
+
+    function finish(ok, err) {
+      if (ok) {
+        try {
+          WF.world.reflectionEnabled = WF.state.data.settings.reflect !== false;
+          WF.world.post.setOptions({ exposure: r.id === 'reef' ? 0.94 : r.id === 'abyss' ? 0.8 : 0.86 });
+          document.body.setAttribute('data-region', r.id);
+          WF.ui.updateHud();
+          WF.fishing.reset();
+          main.setPaused(false);
+        } catch (e) { console.error(e); }
+        WF.ui.loading(true, 100, '水面已经就位，可以下竿了');
+      } else {
+        console.error(err);
+        WF.ui.toast('加载失败：' + (err && err.message ? err.message : err), 4000);
+        WF.ui.loading(false);
       }
-      WF.ui.loading(false);
+      clearTimeout(travelGuard);
       travelLock = false;
-    }, 220);
+      if (ok) setTimeout(function () { WF.ui.loading(false); }, 300);
+    }
+
+    /* 保底：十几秒还没铺完就放人，别让加载层变成新的"卡住" */
+    clearTimeout(travelGuard);
+    travelGuard = setTimeout(function () {
+      if (!travelLock) return;
+      travelLock = false;
+      WF.ui.loading(false);
+      WF.ui.toast('这次加载超时了，先放你进来', 3200);
+    }, 14000);
+
+    function next() {
+      if (i >= steps.length) { finish(true); return; }
+      var st = steps[i++];
+      requestAnimationFrame(function () {
+        try {
+          st.run(r, 0);
+        } catch (e) { finish(false, e); return; }
+        WF.ui.loading(true, Math.round(st.p * 100), st.label);
+        setTimeout(next, 26);
+      });
+    }
+    setTimeout(next, 40);
   };
 
   /* ---------------- 输入 ---------------- */

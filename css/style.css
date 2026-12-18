@@ -370,11 +370,52 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--gold);}
 
 /* ---------- Loading ---------- */
 #loading{
-  position:absolute;inset:0;display:none;place-items:center;gap:16px;
-  background:rgba(3,6,9,.92);backdrop-filter:blur(6px);
-  font-size:13px;letter-spacing:3px;color:#a9b8c6;
+  position:absolute;inset:0;display:none;place-items:center;
+  background:radial-gradient(120% 90% at 50% 40%,rgba(7,13,18,.9),rgba(2,4,6,.97));
+  backdrop-filter:blur(7px);
+  font-size:13px;letter-spacing:3px;color:#a9b8c6;z-index:60;
 }
 #loading.show{display:grid;}
+.spinner{
+  width:30px;height:30px;border:1px solid rgba(216,178,106,.25);border-top-color:var(--gold);
+  border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 14px;
+}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.ld-box{width:min(440px,78vw);text-align:left;}
+.ld-title{
+  font-family:var(--serif,"Noto Serif SC",serif);font-size:19px;letter-spacing:5px;
+  color:#e8e2d4;margin-bottom:14px;text-shadow:0 2px 18px rgba(0,0,0,.7);
+}
+.ld-title::after{
+  content:"";display:block;width:38px;height:2px;margin-top:10px;
+  background:linear-gradient(90deg,var(--gold),transparent);
+}
+.ld-bar{
+  position:relative;height:4px;border-radius:3px;overflow:hidden;
+  background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);
+}
+.ld-bar>i{
+  display:block;height:100%;width:0%;border-radius:3px;
+  background:linear-gradient(90deg,#7fa88e,var(--gold) 70%,#f0dba8);
+  box-shadow:0 0 14px rgba(216,178,106,.55);
+  transition:width .42s cubic-bezier(.22,.7,.3,1);
+}
+.ld-foot{
+  display:flex;justify-content:space-between;align-items:baseline;
+  margin-top:11px;font-size:12px;letter-spacing:2px;color:#8d9caa;
+}
+.ld-foot b{
+  font-family:var(--mono,ui-monospace,monospace);font-size:12px;font-weight:600;
+  letter-spacing:1px;color:var(--gold);font-variant-numeric:tabular-nums;
+}
+body.loading-on .hud-top,body.loading-on #fps,body.loading-on .touch-ui{filter:blur(1px);pointer-events:none;}
+
+@media (max-width:700px){
+  .ld-title{font-size:17px;letter-spacing:4px;}
+  .ld-box{width:80vw;}
+  .ld-foot span{font-size:11px;letter-spacing:1px;}
+}
 .spinner{
   width:30px;height:30px;border:1px solid rgba(216,178,106,.25);border-top-color:var(--gold);
   border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 14px;

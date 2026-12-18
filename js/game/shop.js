@@ -582,6 +582,8 @@
       void el.offsetWidth;
       el.classList.add('flash');
     }
+    /* 钱变了，清单上的"付得起/付不起"和"已买下"要跟着变 */
+    if (shelfOpen()) shelfBuild();
   }
   function setChrome(hidden) {
     for (var i = 0; i < CHROME_IDS.length; i++) {
@@ -625,6 +627,8 @@
       if (WF.ui && WF.ui.updateHud) WF.ui.updateHud();
       setChrome(true);
       syncWallet();
+      /* 触屏用户最快买到东西的路：进店直接把货架摊开，别让人对着 3D 货架戳 */
+      if (WF.isTouch) { try { S.openShelf(); } catch (e) { console.warn(e); } }
       fade(false);
       WF.audio.shopEnter && WF.audio.shopEnter();
     });
@@ -638,6 +642,7 @@
     document.body.classList.remove('inshop');
       S.walking = false;
       hideCard();
+      S.closeShelf();
       document.body.classList.remove('in-shop');
       setChrome(false);
       var tip = document.getElementById('shopTip');
@@ -649,6 +654,7 @@
 
   /* ---------------- 交互 ---------------- */
   S.look = function (nx, ny) {
+    if (shelfOpen()) return;   /* 手指在清单上划是在翻货，不该顺手把镜头也转了 */
     anim.yawT = -nx * 0.55;
     anim.pitchT = -0.10 - ny * 0.26;
   };
@@ -676,6 +682,7 @@
 
   S.hover = function (clientX, clientY) {
     if (!S.active) return;
+    if (shelfOpen()) return;
     var hit = pickAt(clientX, clientY);
     if (hit === hovered) {
       if (hit) {
@@ -712,6 +719,12 @@
   function stars(n) {
     var s = '';
     for (var i = 0; i < 5; i++) s += (i < n ? '★' : '☆');
+    return s;
+  }
+  /* 货架上的星用两段色：亮的实星、暗的空位，小字号也一眼看出几档 */
+  function starHtml(n) {
+    var s = '';
+    for (var i = 0; i < 5; i++) s += (i < n ? '<b>★</b>' : '<i>☆</i>');
     return s;
   }
   function dlt(cur, next, digits, unit) {
@@ -778,7 +791,7 @@
     return x.cast * 1.0 + x.line * 2.4 + x.reel * 30 + x.rarityBoost * 200;
   }
 
-  function showCard(pick, cx, cy) {
+  function showCard(pick, cx, cy, fromShelf) {
     cardEl = cardEl || document.getElementById('shopCard');
     if (!cardEl) return;
     var d = itemData(pick);
@@ -860,13 +873,17 @@
     cardEl.querySelectorAll('button').forEach(function (btn) {
       btn.onclick = function () {
         var act = btn.getAttribute('data-act');
-        if (act === 'close') { hideCard(); return; }
+        if (act === 'close') {
+          hideCard();
+          if (fromShelf) S.openShelf();
+          return;
+        }
         if (act === 'buy') {
           if (WF.state.buyRod(d.raw.id)) {
             WF.audio.caught && WF.audio.caught(1);
             WF.ui.toast('买下 ' + d.raw.name + '，已放进竿袋');
             WF.state.equipRod(d.raw.id);
-            showCard(pick, cx, cy);
+            showCard(pick, cx, cy, fromShelf);
             syncWallet(true);
             WF.ui.updateHud();
           } else {
@@ -875,13 +892,13 @@
         } else if (act === 'equip') {
           WF.state.equipRod(d.raw.id);
           WF.ui.toast('换上 ' + d.raw.name);
-          showCard(pick, cx, cy);
+          showCard(pick, cx, cy, fromShelf);
           WF.ui.updateHud();
         } else if (act === 'buybait') {
           if (WF.state.buyBait(d.raw.id, 5)) {
             WF.audio.caught && WF.audio.caught(1);
             WF.ui.toast('补了 5 份 ' + d.raw.name);
-            showCard(pick, cx, cy);
+            showCard(pick, cx, cy, fromShelf);
             syncWallet(true);
             WF.ui.updateHud();
           } else {
@@ -891,6 +908,97 @@
       };
     });
   }
+
+  /* ---------------- 货架清单（手机靠它买货，桌面也能用） ---------------- */
+  var shelfEl = null, shelfListEl = null, shelfTab = 'rod';
+
+  function shelfNode() {
+    if (!shelfEl) {
+      shelfEl = document.getElementById('shopShelf');
+      shelfListEl = document.getElementById('shopShelfList');
+    }
+  }
+  function shelfOpen() { return !!(shelfEl && shelfEl.classList.contains('show')); }
+
+  function shelfPickOf(kind, id) { return { kind: kind, id: id }; }
+
+  function shelfRows() {
+    var list = [];
+    if (shelfTab === 'rod') {
+      WF.RODS.slice().sort(function (a, b) { return a.price - b.price; }).forEach(function (r) {
+        list.push({ kind: 'rod', id: r.id, price: r.price });
+      });
+    } else {
+      WF.BAITS.filter(function (b) { return !b.salvage; })
+        .slice().sort(function (a, b) { return a.price - b.price; })
+        .forEach(function (b) { list.push({ kind: 'bait', id: b.id, price: b.price * 5 }); });
+    }
+    return list;
+  }
+
+  function shelfBuild() {
+    shelfNode();
+    if (!shelfListEl) return;
+    var cur = WF.state.rodData();
+    var best = bestBaitHere();
+    var coins = WF.state.data.coins;
+    var rows = shelfRows();
+    var html = '';
+    rows.forEach(function (it) {
+      var d = itemData(it);
+      var tag = '', cls = '';
+      if (it.kind === 'rod') {
+        if (WF.state.data.rod === d.raw.id) { tag = '手上这根'; cls = ' cur'; }
+        else if (d.owned) { tag = '已买下'; cls = ' own'; }
+        else if (rodScore(d.raw) > rodScore(cur) + 1) { tag = '更强'; cls = ' up'; }
+      } else {
+        var have = WF.state.data.baits[d.raw.id] || 0;
+        var fitPct = Math.round(baitFit(d.raw) * 100);
+        if (best && best.id === d.raw.id) { tag = '最对口 · 覆盖 ' + fitPct + '%'; cls = ' up'; }
+        else if (have > 0) { tag = '存 ' + have + ' 份 · 覆盖 ' + fitPct + '%'; cls = ' own'; }
+        else { tag = '覆盖 ' + fitPct + '% 鱼种'; }
+      }
+      var poor = !d.owned && coins < d.price;
+      var priceTxt = it.kind === 'bait' ? d.priceText + '<span class="sf-per">/5份</span>' : d.priceText;
+      html += '<button type="button" class="sf-row' + cls + (poor ? ' poor' : '') +
+        '" data-kind="' + it.kind + '" data-id="' + it.id + '">' +
+        '<span class="sf-name">' + d.name + '<em>' + starHtml(d.tier) + '</em></span>' +
+        '<span class="sf-tag">' + (tag || TIER_NAME[d.tier]) + '</span>' +
+        '<span class="sf-price">' + priceTxt + '</span>' +
+        '</button>';
+    });
+    shelfListEl.innerHTML = html;
+    shelfListEl.querySelectorAll('.sf-row').forEach(function (row) {
+      row.onclick = function () {
+        WF.audio.click();
+        var pick = shelfPickOf(row.getAttribute('data-kind'), row.getAttribute('data-id'));
+        var narrow = window.innerWidth <= 760;
+        if (narrow) S.closeShelf();          /* 小屏一屏放不下，先让开给详情卡 */
+        var r = row.getBoundingClientRect();
+        var cx = narrow ? window.innerWidth * 0.5 - 170 : Math.min(window.innerWidth - 380, r.right + 14);
+        var cy = narrow ? window.innerHeight * 0.36 : r.top;
+        showCard(pick, cx, cy, true);
+      };
+    });
+  }
+
+  S.openShelf = function () {
+    shelfNode();
+    if (!shelfEl) return;
+    hideCard();
+    shelfBuild();
+    shelfEl.classList.add('show');
+    document.body.classList.add('shelf-on');
+  };
+  S.closeShelf = function () {
+    shelfNode();
+    if (shelfEl) shelfEl.classList.remove('show');
+    document.body.classList.remove('shelf-on');
+  };
+  S.toggleShelf = function () {
+    shelfNode();
+    if (shelfOpen()) S.closeShelf(); else S.openShelf();
+  };
 
   /* ---------------- 每帧 ---------------- */
   S.update = function (dt) {
@@ -958,5 +1066,25 @@
         WF.audio.click(); S.enter();
       };
     }
+    var shelfBtn = document.getElementById('btnShelf');
+    if (shelfBtn) shelfBtn.onclick = function () { WF.audio.click(); S.toggleShelf(); };
+    var shelfCls = document.getElementById('btnShelfClose');
+    if (shelfCls) shelfCls.onclick = function () { WF.audio.click(); S.closeShelf(); };
+    var tabs = document.querySelectorAll('#shopShelf .sf-tab');
+    for (var ti = 0; ti < tabs.length; ti++) {
+      tabs[ti].onclick = function (e) {
+        var t = e.currentTarget || e.target;
+        shelfTab = t.getAttribute('data-tab') || 'rod';
+        for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle('on', tabs[j] === t);
+        shelfBuild();
+      };
+    }
+    /* F 键开合清单：手柄式操作，桌面顺手 */
+    document.addEventListener('keydown', function (e) {
+      if (!S.active) return;
+      if (!e.key || e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
+      WF.audio.click();
+      S.toggleShelf();
+    });
   })();
 })();
