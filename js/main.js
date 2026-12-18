@@ -286,6 +286,7 @@
         else WF.shop.enter();
       }
       else if (k === 'c') { WF.audio.click(); WF.ui.openCodex(); }
+      else if (k === 'n') { WF.audio.click(); if (WF.net && WF.net.open) WF.net.open(); }
       else if (k === 'v') { WF.audio.click(); if (WF.handhold) WF.handhold.toggle(); }
       else if (k === 'r') { /* 潜水摸物已下线，R 不再绑定任何东西 */ }
       else if (k === 'x') {
@@ -397,6 +398,8 @@
     bindStick();
     bindTouchAct();
     bindStopHints();
+    bindTouchDoors();
+    if (WF.net && WF.net.init) WF.net.init();
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
@@ -487,6 +490,76 @@
     window.addEventListener('blur', function () { touchActUp(null); });
   }
 
+  /* 手机上的"门"全放在右下主键上方：走近船具店 / 鱼市摊位 / 打捞站，
+     对应的圆键就冒出来，点了就进。屏幕中间那些提示条在触屏上一条都不留。 */
+  function setDoor(id, on) {
+    var b = document.getElementById(id);
+    if (b) b.classList.toggle('show', !!on);
+  }
+  var doorTick = 0;
+  function updateTouchDoors(dt) {
+    if (!WF.isTouch) return;
+    var box = document.getElementById('touchDoors');
+    if (!box) return;
+    doorTick += dt || 0;
+    if (doorTick < 0.12) return;
+    doorTick = 0;
+    var busy = WF.ui.isModalOpen() || !!(WF.shop && WF.shop.active) ||
+      !!(WF.handhold && WF.handhold.active) || !!(WF.stall && WF.stall.active) ||
+      !!(WF.salvage && WF.salvage.active) || !!(WF.market && WF.market.active) ||
+      !!(WF.dive && WF.dive.active);
+    var fishing = WF.fishing && WF.fishing.state !== 'idle';
+    var ok = !busy && !fishing;
+    var s = ok && WF.shop && WF.shop.nearExterior && WF.shop.nearExterior();
+    var t = ok && WF.stall && WF.stall.here && WF.stall.here();
+    var v = ok && WF.salvage && WF.salvage.here && WF.salvage.here();
+    /* 捧鱼：手里有鱼就能在手机上捧着看（桌面上是 V 键）。
+       捧着的时候这颗键变成"放下"，不然手机上没法退出捧鱼视角。 */
+    var holding = !!(WF.handhold && WF.handhold.active);
+    var canLook = !!(WF.handhold && WF.handhold.hasFish && WF.handhold.hasFish()) && ok;
+    var lk = document.getElementById('doorLook');
+    if (lk) {
+      lk.textContent = holding ? '放下鱼' : '捧着看';
+      lk.setAttribute('data-mode', holding ? 'close' : 'open');
+      setDoor('doorLook', holding || canLook);
+    }
+    setDoor('doorShop', s);
+    setDoor('doorStall', t);
+    setDoor('doorSalvage', v);
+    box.classList.toggle('show', !!(s || t || v || holding || canLook));
+  }
+  function bindTouchDoors() {    var act = {
+      doorShop: function () {
+        if (WF.shop && WF.shop.nearExterior && WF.shop.nearExterior() && WF.shop.enter) WF.shop.enter();
+      },
+      doorStall: function () {
+        if (WF.stall && WF.stall.here && WF.stall.here() && WF.market) WF.market.open();
+      },
+      doorSalvage: function () {
+        if (WF.salvage && WF.salvage.here && WF.salvage.here() && WF.salvage.open) WF.salvage.open();
+      },
+      doorLook: function () {
+        if (!WF.handhold) return;
+        if (WF.handhold.active) { WF.handhold.close(); return; }
+        if (!WF.handhold.openLast()) WF.ui.toast('鱼护里还没有鱼', 1600);
+      }
+    };
+    for (var id in act) {
+      (function (bid, fn) {
+        var b = document.getElementById(bid);
+        if (!b) return;
+        /* 只吃点击，不吃拖动：手指从键上滑走不该误触 */
+        b.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); });
+        b.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          if (!b.classList.contains('show')) return;
+          WF.audio && WF.audio.click && WF.audio.click();
+          fn();
+        });
+      })(id, act[id]);
+    }
+  }
+
   /* 手机上没法按 E：打捞站、鱼市摊位这两个提示条直接做成可点的门 */
   function bindStopHints() {
     var vh = document.getElementById('salvHint');
@@ -526,6 +599,7 @@
     if (sh) sh.innerHTML = '点这里 · 摆摊卖鱼';
   }
   main.applyTouchCopy = applyTouchCopy;
+  main.updateTouchDoors = function () { updateTouchDoors(1); };
 
   /* 面板/商店/捧鱼时收起摇杆和主操作键：它们在手机上会盖住面板内容 */
   var uiKey = '';
@@ -610,10 +684,12 @@
     }
 
     WF.world.update(dt);
+    if (WF.net && WF.net.update) WF.net.update(dt, performance.now() / 1000);
     if (WF.handhold && WF.handhold.active) WF.handhold.update(dt);
     if (WF.stall) { WF.stall.update(dt); WF.stall.syncHint(); }
     if (WF.salvage) { WF.salvage.update(dt); WF.salvage.syncHint(); }
     if (WF.shop && WF.shop.syncHint) WF.shop.syncHint(dt);
+    updateTouchDoors(dt);
     if (WF.dive && WF.dive.active) {
       if (!paused) WF.dive.update(dt);
     } else if (!paused) {

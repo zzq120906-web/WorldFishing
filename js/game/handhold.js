@@ -515,22 +515,24 @@
     box.style.setProperty('--rar', rk.color);
   }
 
-  /* ---------------- 取"上一条鱼" ---------------- */
+  /* ---------------- 取"要捧的那条鱼" ----------------
+     只能在"自己手上的鱼"里选：鱼护里的鱼，或者收藏室里陈列的那几条。
+     卖掉的鱼就不再出现在手里——以前用 lastCatch 兜底，卖完了还能凭空捧出来，那是错的。 */
   function lastFish() {
     var d = WF.state && WF.state.data;
     if (!d) return null;
-    var lc = d.lastCatch;
-    if (lc && lc.id) {
-      var fi = findFish(lc.id);
-      if (fi) return { fish: fi, info: { len: lc.len, wt: lc.wt, r: lc.r, val: WF.fishValue(fi, lc), name: lc.name } };
-    }
-    /* 存档里没有 lastCatch 就退而取鱼护里最后一条鱼 */
     var h = (WF.state.holdList ? WF.state.holdList() : []);
     for (var i = h.length - 1; i >= 0; i--) {
       if (h[i].k === 'fish') {
         var f2 = findFish(h[i].id);
         if (f2) return { fish: f2, info: { len: h[i].len, wt: h[i].wt, r: h[i].r, val: h[i].val, name: h[i].name } };
       }
+    }
+    /* 鱼护空了，再看收藏室：收藏是"摆着不卖"的标本，永远能拿起来看 */
+    var col = d.collection || [];
+    for (var j = col.length - 1; j >= 0; j--) {
+      var f3 = findFish(col[j].id);
+      if (f3) return { fish: f3, info: { len: col[j].len, wt: col[j].wt, r: col[j].r, val: col[j].val, name: col[j].name }, collected: true };
     }
     return null;
   }
@@ -599,6 +601,11 @@
   };
 
   H.toggle = function () { if (H.active) H.close(); else H.open(); };
+  /* 现在捧在手里的这条（联机同步 / 展示给对方看要用） */
+  H.current = function () {
+    if (!H.active || !curFish) return null;
+    return { fish: curFish, info: curInfo };
+  };
   /* 外部（收获卡关闭时）调用：拿着刚钓上来的那条 */
   H.openLast = function () {
     var pick = lastFish();

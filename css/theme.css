@@ -1674,3 +1674,159 @@ body.ui-busy #touchHint{ display:none !important; }
 body.touch kbd{ display:none; }
 /* 触屏的说明已经写在顶部提示条和按钮上了，底部那行小字只会被底栏压住 */
 body.touch #touchHint{ display:none !important; }
+
+/* ============================================================
+   第 18 轮 · 触屏只留右下角的键
+   中间那几条提示（抛竿说明、咬钩提示、进店提示）在手机上全部撤掉，
+   换成右下主键上方的三颗门键；走近才冒出来，点了就进。
+   ============================================================ */
+body.touch #castHint,
+body.touch #strikeHint,
+body.touch #touchHint,
+body.touch #shopHint,
+body.touch #stallHint,
+body.touch #salvHint{ display:none !important; }
+
+#touchDoors{ display:none; }
+body.touch #touchDoors{
+  position:absolute; z-index:16; display:flex; flex-direction:column; align-items:flex-end; gap:8px;
+  right:calc(16px + env(safe-area-inset-right,0px));
+  bottom:calc(218px + env(safe-area-inset-bottom,0px));
+  pointer-events:none;
+}
+body.touch #touchDoors .door-btn{ display:none; }
+body.touch #touchDoors .door-btn.show{
+  display:block; pointer-events:auto;
+  min-height:42px; padding:0 15px; border-radius:999px;
+  color:#f6ecd2; font-family:inherit; font-weight:600; font-size:13px; letter-spacing:1.5px;
+  background:linear-gradient(180deg, rgba(40,66,76,.96), rgba(10,18,23,.97));
+  border:1px solid rgba(216,178,106,.55);
+  box-shadow:0 9px 20px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.09);
+  animation:doorIn .18s ease-out both;
+}
+body.touch #touchDoors .door-btn.show:active{ transform:scale(.96); border-color:rgba(232,196,120,.95); }
+@keyframes doorIn{ from{ opacity:0; transform:translateY(7px); } to{ opacity:1; transform:none; } }
+
+@media (max-width: 560px) and (orientation: portrait){
+  body.touch #touchDoors{ bottom:calc(218px + env(safe-area-inset-bottom,0px)); right:calc(12px + env(safe-area-inset-right,0px)); }
+  body.touch #touchDoors .door-btn.show{ min-height:44px; }
+}
+@media (max-height: 520px) and (orientation: landscape){
+  body.touch #touchDoors{ bottom:calc(152px + env(safe-area-inset-bottom,0px)); right:calc(12px + env(safe-area-inset-right,0px)); gap:6px; }
+  body.touch #touchDoors .door-btn.show{ min-height:38px; padding:0 12px; font-size:12px; }
+}
+
+/* 仓库行内按钮：捧起来看 / 收进收藏室 / 拿回鱼护 */
+.wh-row-acts{display:flex;gap:6px;margin-left:10px;flex-wrap:wrap;}
+.wh-row-btn{
+  padding:6px 10px;cursor:pointer;font-family:inherit;font-size:11px;letter-spacing:1px;
+  color:#1b1408;background:linear-gradient(180deg,#e8cd92,var(--accent));
+  border:1px solid #f2e0b4;border-radius:2px;
+}
+.wh-row-btn.ghost{
+  color:#dfd3b8;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16);
+}
+.wh-row-btn:hover{filter:brightness(1.07);}
+@media (max-width: 700px){
+  .wh-row{flex-wrap:wrap;gap:6px 8px;}
+  .wh-row-acts{width:100%;margin-left:0;justify-content:flex-end;}
+  .wh-row-btn{min-height:34px;padding:7px 12px;font-size:12px;}
+}
+
+/* 进店 / 打开面板时，右下的门键必须立刻消失（主循环在店内会短路，不刷新它们） */
+body.inshop #touchDoors,
+body.ui-busy #touchDoors{ display:none !important; }
+
+/* 手机上商店卡片改成贴底的纸条：按哪儿弹哪儿会顶出屏幕 */
+@media (max-width: 700px){
+  #shopCard{
+    left:8px !important; right:8px; top:auto !important;
+    bottom:calc(62px + env(safe-area-inset-bottom,0px));
+    width:auto; max-width:none; max-height:64vh; overflow-y:auto;
+    padding:14px 14px 12px;
+  }
+  #shopCard button{ min-height:44px; }
+}
+
+/* ============================================================
+   第 19 轮 · 联机面板与"给对面看鱼"的纸条
+   ============================================================ */
+.net-panel{ width:min(560px, 94vw); max-height:88vh; }
+.net-body{ padding:14px 18px 18px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+.net-row{ display:flex; align-items:center; gap:10px; font-size:12px; letter-spacing:1px; color:#cdbfa2; }
+.net-row input{
+  flex:1; min-width:0; padding:9px 10px; font-family:inherit; font-size:13px;
+  color:#f3ead6; background:rgba(0,0,0,.35);
+  border:1px solid rgba(255,255,255,.16); border-radius:2px; outline:none;
+}
+.net-row input:focus{ border-color:rgba(232,205,146,.6); }
+.net-actions{ display:flex; gap:10px; flex-wrap:wrap; }
+.net-actions .big-btn{ flex:1 1 160px; }
+.net-step{ display:flex; flex-direction:column; gap:9px; }
+.net-tip{ margin:0; font-size:12px; line-height:1.7; color:#b7a98d; letter-spacing:.6px; }
+.net-tip b{ color:var(--accent); font-weight:600; }
+.net-step textarea{
+  width:100%; box-sizing:border-box; padding:9px 10px; resize:vertical;
+  font-family:ui-monospace,Consolas,monospace; font-size:11px; line-height:1.5; word-break:break-all;
+  color:#e9e0cc; background:rgba(0,0,0,.42);
+  border:1px solid rgba(255,255,255,.14); border-radius:2px; outline:none;
+}
+.net-step textarea:focus{ border-color:rgba(232,205,146,.6); }
+.net-status{
+  margin-top:4px; padding:9px 12px; font-size:12px; letter-spacing:1px;
+  color:#b7a98d; background:rgba(0,0,0,.3); border-left:3px solid rgba(255,255,255,.18);
+}
+.net-status.on{ color:#a8e0b6; border-left-color:#4e9e63; background:rgba(78,158,99,.12); }
+.net-status.bad{ color:#e6b0a4; border-left-color:#a8574a; background:rgba(168,87,74,.12); }
+
+/* 底栏的联机键 */
+#btnNet{ position:relative; }
+#btnNet::after{
+  content:''; position:absolute; top:6px; right:7px; width:5px; height:5px; border-radius:50%;
+  background:#4e9e63; opacity:0; transition:opacity .3s;
+}
+body.net-on #btnNet::after{ opacity:1; }
+
+/* 捧鱼面板里"给对面的钓友看" */
+#holdShowBtn{
+  margin-left:8px; padding:7px 12px; cursor:pointer;
+  font-family:inherit; font-size:11px; letter-spacing:1.5px;
+  color:#0f1a12; background:linear-gradient(180deg,#a9e2b8,#5ba972);
+  border:1px solid #cdf0d6; border-radius:2px; box-shadow:0 2px 10px rgba(0,0,0,.35);
+}
+#holdShowBtn:hover{ filter:brightness(1.08); }
+#holdShowBtn[hidden]{ display:none !important; }
+
+/* 对面给你看鱼：右上角滑出一张纸条 */
+#netShowCard{
+  position:fixed; z-index:64; right:18px; top:76px; width:min(268px, 72vw);
+  padding:12px 14px 13px; pointer-events:none;
+  background:linear-gradient(180deg, rgba(28,24,18,.96), rgba(16,14,11,.96));
+  border:1px solid var(--rar, #cfd7de); border-left:4px solid var(--rar, #cfd7de);
+  box-shadow:0 12px 34px rgba(0,0,0,.55);
+  transform:translateX(calc(100% + 26px)); opacity:0;
+  transition:transform .42s cubic-bezier(.22,.9,.28,1), opacity .3s;
+}
+#netShowCard.show{ transform:translateX(0); opacity:1; }
+#netShowCard .ns-who{ font-size:10px; letter-spacing:2px; color:#93866c; }
+#netShowCard .ns-title{ font-size:10px; letter-spacing:3px; color:#93866c; margin-bottom:4px; }
+#netShowCard .ns-name{ font-family:"Songti SC",serif; font-size:17px; color:#f6eedb; letter-spacing:1px; }
+#netShowCard .ns-geo{ margin-top:2px; font-size:11px; color:#b9ab8e; letter-spacing:.5px; }
+#netShowCard .ns-rar{ margin-top:6px; font-size:10px; letter-spacing:2px; color:var(--rar, #cfd7de); }
+@media (max-width: 700px){
+  #netShowCard{ right:8px; top:auto; bottom:calc(96px + env(safe-area-inset-bottom,0px)); width:min(240px, 66vw); }
+  #holdShowBtn{ margin:8px 0 0; width:100%; min-height:40px; }
+  .net-panel{ width:100%; max-height:92vh; }
+  .net-step textarea{ font-size:11px; }
+  .net-actions .big-btn{ min-height:44px; }
+}
+
+/* hidden 必须真的藏住：上面 .net-actions / .net-step 用了 display:flex，
+   会盖掉 hidden 自带的 display:none（表现就是"创建房间"和"加入房间"的步骤同时露出来） */
+.net-body [hidden], .net-step[hidden], .net-actions[hidden]{ display:none !important; }
+
+/* 手机/平板：正下方那颗 "V 拿起来看" 收进右下角的键位里，屏幕中间只留水面 */
+body.touch #btnLook{ display:none !important; }
+/* 捧着鱼的时候，右下角的键位要留着（放鱼就靠它），别被 ui-busy 一起藏掉 */
+body.holding #touchDoors{ display:flex !important; }
+body.touch.holding #actBar{ display:none !important; }

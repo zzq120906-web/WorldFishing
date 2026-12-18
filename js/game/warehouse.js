@@ -48,6 +48,7 @@
     if (!list) return;
     var s = WF.state;
     if (tab === 'hold') buildHold(list);
+    else if (tab === 'col') buildCol(list);
     else if (tab === 'bait') buildBaits(list);
     else buildRods(list);
     buildSide();
@@ -124,6 +125,20 @@
   }
 
   /* ---------------- 鱼护 ---------------- */
+  /* 旧存档 / 打捞物可能没有 name、len 这些字段，统一在这里兜一层，
+     免得仓库里出现 "undefined 52.4 cm" 这种半截信息 */
+  function rowName(it) {
+    if (it && it.name) return it.name;
+    var arr = WF.FISH || [];
+    for (var i = 0; i < arr.length; i++) if (it && arr[i].id === it.id) return arr[i].name;
+    return (it && it.k === 'loot') ? '打捞物' : '鱼';
+  }
+  function num(v, d) { v = parseFloat(v); return isFinite(v) ? v : (d || 0); }
+  function rowSize(it) {
+    if (it && it.k === 'loot') return '打捞物';
+    return num(it && it.len).toFixed(1) + ' cm · ' + num(it && it.wt).toFixed(2) + ' kg';
+  }
+
   function buildHold(list) {
     var h = WF.state.holdList();
     if (!h.length) {
@@ -132,14 +147,58 @@
     }
     list.innerHTML = h.map(function (it) {
       var rk = WF.RARITY[it.r] || WF.RARITY[0];
-      var size = it.k === 'loot' ? '打捞物' : (it.len.toFixed(1) + ' cm · ' + it.wt.toFixed(2) + ' kg');
+      var size = rowSize(it);
+      var act = it.k === 'fish'
+        ? '<span class="wh-row-acts">' +
+            '<button class="wh-row-btn" data-act="look" data-u="' + it.u + '">捧起来看</button>' +
+            '<button class="wh-row-btn ghost" data-act="keep" data-u="' + it.u + '">收进收藏室</button>' +
+          '</span>'
+        : '';
       return '<div class="wh-row">' +
         '<span class="wh-dot" style="background:' + rk.color + '"></span>' +
-        '<b>' + it.name + '</b>' +
+        '<b>' + rowName(it) + '</b>' +
         '<span class="wh-row-sub">' + size + '</span>' +
         '<span class="wh-row-val">¥' + it.val + '</span>' +
+        act +
         '</div>';
     }).join('');
+  }
+
+  /* ---------------- 收藏室 ---------------- */
+  function buildCol(list) {
+    var c = WF.state.collectionList ? WF.state.collectionList() : [];
+    if (!c.length) {
+      list.innerHTML = '<div class="wh-empty">收藏室是空的。<br>在鱼护里挑一条舍不得卖的鱼，点「收进收藏室」，' +
+        '它就一直摆在架子上——随时能捧起来看，联机时还能拿给对面看。</div>';
+      return;
+    }
+    list.innerHTML = c.map(function (it) {
+      var rk = WF.RARITY[it.r] || WF.RARITY[0];
+      var size = rowSize(it);
+      return '<div class="wh-row">' +
+        '<span class="wh-dot" style="background:' + rk.color + '"></span>' +
+        '<b>' + rowName(it) + '</b>' +
+        '<span class="wh-row-sub">' + size + '</span>' +
+        '<span class="wh-row-val">¥' + it.val + '</span>' +
+        '<span class="wh-row-acts">' +
+        '<button class="wh-row-btn" data-act="look" data-u="' + it.u + '">捧起来看</button>' +
+        '<button class="wh-row-btn ghost" data-act="take" data-u="' + it.u + '">拿回鱼护</button>' +
+        '</span>' +
+        '</div>';
+    }).join('');
+  }
+
+  /* 行内按钮：捧起来看会先关掉仓库，再进捧鱼视角 */
+  function holdRowFish(uid) {
+    var it = null, all = (WF.state.holdList() || []).concat(WF.state.collectionList ? WF.state.collectionList() : []);
+    for (var i = 0; i < all.length; i++) if (all[i] && all[i].u === uid) it = all[i];
+    if (!it) return;
+    var fi = WF.handhold && WF.handhold.findFish ? WF.handhold.findFish(it.id) : null;
+    if (!fi) return;
+    W.close();
+    setTimeout(function () {
+      WF.handhold.open(fi, { len: it.len, wt: it.wt, r: it.r, val: it.val, name: it.name });
+    }, 140);
   }
 
   /* ---------------- 右侧摘要 ---------------- */
@@ -153,8 +212,10 @@
       '<div class="wh-now-row"><i>竿</i><b>' + rod.name + '</b></div>' +
       '<div class="wh-now-row"><i>饵</i><b>' + bait.name + ' ×' + s.baitCount() + '</b></div>' +
       '<div class="wh-now-row"><i>护</i><b>' + s.holdCount() + ' 件 · 估价 ¥' + WF.util.formatMoney(s.holdTotal()) + '</b></div>' +
+      '<div class="wh-now-row"><i>藏</i><b>' + (s.collectionCount ? s.collectionCount() : 0) + ' 件 · 摆着不卖</b></div>' +
       '</div>' +
-      '<div class="wh-note">仓库只负责换装备：竿和饵点一下就能换上。卖东西要去<b>鱼市</b>，跟客人谈价才成交。</div>' +
+      '<div class="wh-note">仓库只负责换装备：竿和饵点一下就能换上。卖东西要去<b>鱼市</b>，跟客人谈价才成交。' +
+      '舍不得卖的鱼可以点「收进<b>收藏室</b>」，它就一直能捧起来看。</div>' +
       '<button class="wh-go" id="whGoMarket">去鱼市卖货 →</button>';
     var go = $('whGoMarket');
     if (go) go.onclick = function () { WF.audio.click(); W.close(); if (WF.market) WF.market.open(); };
@@ -169,6 +230,29 @@
         b.classList.add('active');
         W.build();
       };
+    });
+    /* 行内按钮：捧起来看 / 收进收藏室 / 拿回鱼护 */
+    var list = $('whList');
+    if (list) list.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.wh-row-btn') : null;
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      var uid = b.getAttribute('data-u'), act = b.getAttribute('data-act');
+      if (act === 'look') { WF.audio.click(); holdRowFish(uid); return; }
+      if (act === 'keep') {
+        var r = WF.state.collectFromHold(uid);
+        WF.audio.click();
+        if (!r.ok) { WF.ui.toast(r.why === 'full' ? '收藏室满了（24 条），先拿回鱼护放几条' : '这条鱼不在鱼护里了', 2000); return; }
+        WF.ui.toast('收进收藏室了 · 这条不再出售', 2000);
+        W.build();
+        return;
+      }
+      if (act === 'take') {
+        var it = WF.state.uncollect(uid);
+        WF.audio.click();
+        if (it) { WF.ui.toast('拿回鱼护，可以拿去鱼市卖了', 2000); W.build(); }
+        return;
+      }
     });
   };
 })();

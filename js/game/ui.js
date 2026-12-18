@@ -30,7 +30,7 @@
       'svTickets', 'svRelics', 'svMods', 'svShelfBtn', 'svPity', 'actBar', 'btnLook', 'btnCancel',
       'catchScreen', 'catchArt', 'catchName', 'catchLatin', 'catchRank',
       'catchLen', 'catchWt', 'catchValue', 'catchTags', 'catchDesc',
-      'setScreen', 'loading'].forEach(function (id) { el[id] = $(id); });
+      'setScreen', 'loading', 'netScreen', 'netBody'].forEach(function (id) { el[id] = $(id); });
 
     $('btnMap').onclick = function () { WF.audio.click(); ui.openMap(); };
     $('btnWare').onclick = function () { WF.audio.click(); if (WF.warehouse) WF.warehouse.open(); };
@@ -118,7 +118,10 @@
     else if (WF.market) WF.market.active = false;
     /* 打捞站同理：必须走 close()，否则定时器和 busy 状态留在那儿，下次点箱子没反应 */
     if (WF.salvage && WF.salvage.active && WF.salvage.close) WF.salvage.close();
-    ['mapScreen', 'shopScreen', 'codexScreen', 'setScreen', 'wareScreen', 'marketScreen', 'salvScreen']
+    /* 船具店：人在店里按 ESC / 关面板，必须真的退出店，否则 shop.active 一直为真，
+       回到岸上还会被当成"在店里"，捧鱼、走动、进别的门全都被它挡掉 */
+    if (WF.shop && WF.shop.active && WF.shop.exit) WF.shop.exit();
+    ['mapScreen', 'shopScreen', 'codexScreen', 'setScreen', 'wareScreen', 'marketScreen', 'salvScreen', 'netScreen']
       .forEach(function (id) { if (el[id]) el[id].classList.remove('show'); });
     if (WF.warehouse) WF.warehouse.active = false;
     /* 兜底：不管谁把 active 改乱了，摊位视角一律收回 */
@@ -704,7 +707,7 @@
   /* 键盘 */
   ui.isModalOpen = function () {
     return ['mapScreen', 'shopScreen', 'codexScreen', 'setScreen', 'catchScreen', 'intro',
-      'wareScreen', 'marketScreen', 'salvScreen']
+      'wareScreen', 'marketScreen', 'salvScreen', 'netScreen']
       .some(function (id) { return el[id] && el[id].classList.contains('show'); });
   };
 })();

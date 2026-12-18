@@ -18,6 +18,9 @@
     codex: {},
     /* 鱼护：钓上来的鱼先放这儿，去鱼市卖掉才算钱。k='fish' 是鱼，k='loot' 是潜水摸到的杂物 */
     hold: [],
+    /* 收藏室：从鱼护里挑出来"摆着不卖"的鱼。不占鱼护位置、卖不掉，
+       唯一的用处就是随时捧起来看、在联机时拿给对面看 */
+    collection: [],
     /* 沉船打捞：坐标是"免费开一箱"的券，靠钓鱼随机掉落；badges 是船徽收藏 */
     salvageTickets: 0,
     salvagePity: 0,
@@ -210,6 +213,38 @@
       return p;
     }
     return 0;
+  };
+
+  /* ---------------- 收藏室 ---------------- */
+  var COL_MAX = 24;
+  S.collectionList = function () { return (S.data.collection || []).slice(); };
+  S.collectionCount = function () { return (S.data.collection || []).length; };
+  /* 从鱼护里挑一条鱼进收藏室：原件离开鱼护，不能再卖钱 */
+  S.collectFromHold = function (uid) {
+    var d = S.data, h = d.hold || [];
+    if (!Array.isArray(d.collection)) d.collection = [];
+    if (d.collection.length >= COL_MAX) return { ok: false, why: 'full' };
+    for (var i = 0; i < h.length; i++) {
+      if (h[i].u !== uid || h[i].k !== 'fish') continue;
+      var it = h.splice(i, 1)[0];
+      it.collectedAt = Date.now();
+      d.collection.push(it);
+      S.save();
+      return { ok: true, item: it };
+    }
+    return { ok: false, why: 'missing' };
+  };
+  S.uncollect = function (uid) {
+    var d = S.data, c = d.collection || [];
+    for (var i = 0; i < c.length; i++) {
+      if (c[i].u !== uid) continue;
+      var it = c.splice(i, 1)[0];
+      if (!Array.isArray(d.hold)) d.hold = [];
+      d.hold.push(it);
+      S.save();
+      return it;
+    }
+    return null;
   };
 
   /* 区域 */
