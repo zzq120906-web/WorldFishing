@@ -33,6 +33,8 @@
     relics: {},
     mods: {},
     pages: {},
+    charts: {},      /* 藏宝图残片 id → 1，集齐能在打捞站开暗舱 */
+    letters: {},     /* 船员的信 id → 1，集齐给遗物完好率加成 */
     salvageLog: [],
     stats: { casts: 0, catches: 0, escapes: 0, snaps: 0, bestWt: 0, bestLen: 0, playtime: 0, sold: 0, earned: 0, dives: 0 },
     settings: { quality: 'high', volume: 0.7, shadows: true }
@@ -180,8 +182,10 @@
     };
   };
 
-  /* ---------- 鱼护 ---------- */
-  S.HOLD_MAX = 40;
+  /* 图鉴里有没有这一种（有记录即算，老存档的 true 也算） */
+  S.codexHas = function (id) { return !!S.data.codex[id]; };
+
+  /* ---------- 鱼护 ---------- */  S.HOLD_MAX = 40;
   S.addHold = function (o) {
     if (!S.data.hold) S.data.hold = [];
     if (S.data.hold.length >= S.HOLD_MAX) return null;
@@ -337,6 +341,38 @@
     return true;
   };
   S.pageCount = function () { return Object.keys(S.data.pages || {}).length; };
+
+  /* 藏宝图残片 / 船员的信：两张新收集品，打捞站里集齐能开暗舱、能长线读故事 */
+  S.hasChart = function (id) { return !!(S.data.charts || {})[id]; };
+  S.addChart = function (id) {
+    if (!S.data.charts) S.data.charts = {};
+    if (S.data.charts[id]) return false;
+    S.data.charts[id] = 1;
+    S.save();
+    return true;
+  };
+  S.chartCount = function () { return Object.keys(S.data.charts || {}).length; };
+  S.chartFull = function () { return S.chartCount() >= (WF.CHARTS || []).length; };
+  /* 按图进暗舱会一次性用掉整套残片：图是"钥匙"，用完要重新捞 */
+  S.consumeCharts = function () {
+    S.data.charts = {};
+    S.save();
+  };
+
+  S.hasLetter = function (id) { return !!(S.data.letters || {})[id]; };
+  S.addLetter = function (id) {
+    if (!S.data.letters) S.data.letters = {};
+    if (S.data.letters[id]) return false;
+    S.data.letters[id] = 1;
+    S.save();
+    return true;
+  };
+  S.letterCount = function () { return Object.keys(S.data.letters || {}).length; };
+  /* 集齐所有信：以后捞到的遗物更容易是完好品相（+8% 判定） */
+  S.letterLuck = function () {
+    var all = (WF.LETTERS || []).length || 1;
+    return S.letterCount() >= all ? 0.08 : 0;
+  };
 
   S.pushSalvageLog = function (o) {
     if (!S.data.salvageLog) S.data.salvageLog = [];

@@ -9,14 +9,14 @@
 <title>世界海钓 · World Fishing</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="css/style.css?v=35">
-<link rel="stylesheet" href="css/theme.css?v=41">
+<link rel="stylesheet" href="css/style.css?v=36">
+<link rel="stylesheet" href="css/theme.css?v=42">
 <script>
 /* GitHub Pages 会把 index.html 缓存十分钟。玩家拿着旧页面点"进入钓场"，
    跑的还是旧脚本，表现就是"点了没反应"。这里对一次版本号，
    对不上就自动带新参数重载一次（每次版本只重载一次，不会循环）。 */
 (function () {
-  var V = 'b25';
+  var V = 'b26';
   window.WF_EXPECT = V;
   window.addEventListener('load', function () {
     try {
@@ -101,6 +101,8 @@
 
   <!-- 触屏：左侧摇杆走位 -->
   <div id="stick"><div id="stickKnob"></div></div>
+  <!-- 触屏：跑步键（按住就跑，也可以把摇杆推到最外圈自动跑） -->
+  <button class="run-btn" id="btnRun" type="button" aria-label="跑">跑</button>
   <div id="touchHint">左侧摇杆沿岸走位 · 拖动画面转头 · 右下按住蓄力／收线 · 轻点提竿</div>
   <!-- 触屏：右下主操作键（抛竿／提竿／收线随状态变脸） -->
   <button class="tact" id="btnTouchAct" type="button" aria-label="抛竿">
@@ -375,6 +377,11 @@
         </div>
 
         <div class="net-status" id="netStatus">还没连上</div>
+        <!-- 房间里都有谁：房主 / 钓友，谁在看鱼也写出来 -->
+        <div class="net-who" id="netWho" hidden>
+          <div class="nw-title">房间里的人</div>
+          <div class="nw-list" id="netWhoList"></div>
+        </div>
         <button class="mini-btn ghost" id="netLeave" hidden>断开</button>
       </div>
     </div>
@@ -399,29 +406,29 @@
 </script>
 <script src="js/engine/utils.js?v=3"></script>
 <script src="js/data/fish.js?v=3"></script>
-<script src="js/data/regions.js?v=3"></script>
+<script src="js/data/regions.js?v=4"></script>
 <script src="js/data/worldmap.js?v=3"></script>
 <script src="js/engine/sky.js?v=3"></script>
 <script src="js/engine/terrain.js?v=3"></script>
 <script src="js/engine/water.js?v=3"></script>
 <script src="js/engine/post.js?v=3"></script>
-<script src="js/engine/fishmesh.js?v=3"></script>
+<script src="js/engine/fishmesh.js?v=4"></script>
 <script src="js/engine/audio.js?v=4"></script>
-<script src="js/game/state.js?v=4"></script>
-<script src="js/game/world.js?v=5"></script>
+<script src="js/game/state.js?v=5"></script>
+<script src="js/game/world.js?v=6"></script>
 <script src="js/game/fishing.js?v=4"></script>
 <script src="js/game/inspect.js?v=3"></script>
 <script src="js/game/fishshow.js?v=3"></script>
 <script src="js/game/handhold.js?v=4"></script>
-<script src="js/game/ui.js?v=5"></script>
+<script src="js/game/ui.js?v=6"></script>
 <script src="js/game/warehouse.js?v=4"></script>
 <script src="js/game/market.js?v=3"></script>
-<script src="js/game/salvage.js?v=3"></script>
+<script src="js/game/salvage.js?v=4"></script>
 <script src="js/game/stall.js?v=3"></script>
 <script src="js/game/dive.js?v=3"></script>
-<script src="js/game/shop.js?v=9"></script>
+<script src="js/game/shop.js?v=10"></script>
 <script src="js/vendor/peerjs.min.js"></script>
-<script src="js/game/net.js?v=6"></script>
-<script src="js/main.js?v=30"></script>
+<script src="js/game/net.js?v=7"></script>
+<script src="js/main.js?v=31"></script>
 </body>
 </html>

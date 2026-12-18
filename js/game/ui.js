@@ -54,6 +54,7 @@
     $('btnSet').onclick = function () { WF.audio.click(); ui.openSettings(); };
     $('catchOk').onclick = function () {
       WF.audio.click(); ui.hide('catchScreen');
+      ui.caughtAt = performance.now();     /* 600ms 内不认"进店"这类误触 */
       if (WF.inspect) WF.inspect.detach();
       ui.syncActs(); ui.updateHud();
       /* 收获卡一关，鱼就"落到手上"：镜头没动，鱼已经在手里了 */

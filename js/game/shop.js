@@ -599,6 +599,10 @@
   S.enter = function () {
     if (S.active || S.walking) return;
     if (!WF.world.region) return;
+    /* 刚关掉收获卡/正在捧鱼看的时候，手指还在屏幕上乱戳，别让这一下顺手把人拖进店里 */
+    if (WF.handhold && WF.handhold.active) return;
+    if (WF.ui && WF.ui.isModalOpen && WF.ui.isModalOpen()) return;
+    if (performance.now() - (WF.ui && WF.ui.caughtAt || 0) < 600) return;
     S.walking = true;
     WF.audio.resume();
     WF.audio.click();
@@ -1123,7 +1127,8 @@
     if (!hint) return;
     var show = S.nearExterior() && !S.active && !(WF.market && WF.market.active) &&
       !(WF.salvage && WF.salvage.active) && !(WF.stall && WF.stall.active) &&
-      !(WF.handhold && WF.handhold.active);
+      !(WF.handhold && WF.handhold.active) &&
+      !(WF.ui && WF.ui.isModalOpen && WF.ui.isModalOpen());
     hint.classList.toggle('show', !!show);
     document.body.classList.toggle('near-shop', !!show);
   };

@@ -403,6 +403,12 @@
   function abyssPool() {
     return WF.FISH.filter(function (f) { return f.wreck; });
   }
+  function chartPool() {
+    return (WF.CHARTS || []).filter(function (c) { return !WF.state.hasChart(c.id); });
+  }
+  function letterPool() {
+    return (WF.LETTERS || []).filter(function (l) { return !WF.state.hasLetter(l.id); });
+  }
 
   /* 已装上的改装件，合成一组作业参数修正 */
   function mods() {
@@ -423,20 +429,59 @@
   S.roll = function (c, opt) {
     opt = opt || {};
     var d = WF.state.data;
-    var pools = { relic: relicPool(c), mod: modPool(c), page: pagePool(), abyss: abyssPool() };
+
+    /* 暗舱：用整套藏宝图开的门。里面没有随机性 —— 必出一件高档遗物（完好）
+       + 一页日志。图会在开完以后消失，所以这是"攒四张换一次大奖"的兑现口。 */
+    if (opt.chartHome) {
+      var cp = WF.RELICS.filter(function (r) { return r.tier >= 3 && WF.state.relicQ(r.id) < 1; });
+      if (!cp.length) cp = WF.RELICS.filter(function (r) { return r.tier >= 3; });
+      var cr = cp[Math.floor(Math.random() * cp.length)];
+      WF.state.setRelic(cr.id, 1);
+      var outC = { kind: 'relic', crate: c.id, tier: 4, integ: 1, relic: cr.id,
+        relicName: cr.name, q: 1, value: cr.good, chartHome: true };
+      var pp = pagePool();
+      if (pp.length) { WF.state.addPage(pp[0].id); outC.extraPage = pp[0]; }
+      d.salvagePity = 0;
+      d.salvageCount = (d.salvageCount || 0) + 1;
+      WF.state.pushSalvageLog({ crate: c.id, name: '暗舱', kind: 'relic',
+        text: cr.name + ' · 完好（按图进舱）', ts: Date.now() });
+      WF.state.save();
+      return outC;
+    }
+
+    var pools = {
+      relic: relicPool(c), mod: modPool(c), page: pagePool(), abyss: abyssPool(),
+      chart: chartPool(), letter: letterPool()
+    };
     var w = c.odds || {};
-    var keys = ['relic', 'mod', 'page', 'abyss'];
+    var keys = ['relic', 'mod', 'page', 'abyss', 'chart', 'letter'];
     var pity = d.salvagePity || 0;
     var ww = [], tot = 0;
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       var wv = pools[k].length ? (w[k] || 0) : 0;
-      /* 保底生效时先不给"已经见过"的鱼获，把机会让给还没集齐的三类 */
+      /* 保底生效时先不给"已经见过"的鱼获，把机会让给还没集齐的几类 */
       if (k === 'abyss' && pity >= (WF.SALVAGE_PITY || 4) &&
         (pools.relic.length || pools.mod.length || pools.page.length)) wv = 0;
+      /* 连捞暗舱：遗物与藏宝图的权重抬一截，改装件往后站 */
+      if (opt.deep) {
+        if (k === 'relic') wv *= 1.55;
+        else if (k === 'chart') wv *= 1.4;
+        else if (k === 'mod') wv *= 0.6;
+      }
       ww.push(wv); tot += wv;
     }
-    if (!tot) return { kind: 'none', crate: c.id, tier: c.tier };
+    if (!tot) {
+      /* 这条船的舱已经摸空了（连捞时可能遇上）：
+         给一兜能论斤卖的破铜烂铁，按箱价的两成半折算，绝不让人白花一笔 */
+      var sc = Math.max(40, Math.round(c.price * 0.25 / 10) * 10);
+      WF.state.addCoins(sc);
+      d.salvageCount = (d.salvageCount || 0) + 1;
+      WF.state.pushSalvageLog({ crate: c.id, name: '空舱', kind: 'scrap',
+        text: '沉船残件 · 论斤卖了 ' + money(sc), ts: Date.now() });
+      WF.state.save();
+      return { kind: 'scrap', crate: c.id, tier: c.tier, scrap: sc };
+    }
 
     var r = Math.random() * tot, acc = 0, kind = keys[0];
     for (var j = 0; j < keys.length; j++) {
@@ -446,13 +491,15 @@
     var pool = pools[kind];
     var pick = pool[Math.floor(Math.random() * pool.length)];
     var integ = opt.integ == null ? 1 : opt.integ;
-    var out = { kind: kind, crate: c.id, tier: c.tier, integ: integ };
+    var out = { kind: kind, crate: c.id, tier: c.tier, integ: integ, deep: opt.deep || 0 };
     var isNew = false;
 
     if (kind === 'relic') {
-      /* 品相由"打得多漂亮"决定：三段全绿必出完好，打得糙多半是残损 */
+      /* 品相由"打得多漂亮"决定：三段全绿必出完好，打得糙多半是残损。
+         集齐五封信以后，完好判定再加 8%（信件加成）。 */
+      var lk = opt.luck || 1;
       var q = (integ >= 0.995 ||
-        Math.random() < 0.10 + 0.78 * integ * (0.85 + 0.15 * (opt.luck || 1))) ? 1 : 0;
+        Math.random() < 0.10 + 0.78 * integ * lk + WF.state.letterLuck()) ? 1 : 0;
       var st = WF.state.setRelic(pick.id, q);
       out.relic = pick.id; out.relicName = pick.name; out.q = q;
       out.dup = (st === 'dup'); out.upgrade = (st === 'better');
@@ -465,6 +512,18 @@
     } else if (kind === 'page') {
       WF.state.addPage(pick.id);
       out.page = pick.id; out.pageN = pick.n; out.pageName = pick.title; out.pageText = pick.text;
+      isNew = true;
+    } else if (kind === 'chart') {
+      WF.state.addChart(pick.id);
+      out.chart = pick.id; out.chartN = pick.n; out.chartName = pick.name; out.chartText = pick.text;
+      isNew = true;
+      if (WF.state.chartFull()) later(600, function () {
+        WF.ui.toast('四张图拼齐了 · 打捞站可以「按图进暗舱」了', 3600);
+      });
+    } else if (kind === 'letter') {
+      WF.state.addLetter(pick.id);
+      out.letter = pick.id; out.letterN = pick.n; out.letterFrom = pick.from; out.letterTo = pick.to;
+      out.letterText = pick.text;
       isNew = true;
     } else {
       var size = WF.rollSize(pick, 0.15);
@@ -492,7 +551,10 @@
     if (out.kind === 'relic') return { t: out.relicName + (out.q >= 1 ? ' · 完好' : ' · 残损') };
     if (out.kind === 'mod') return { t: out.modName };
     if (out.kind === 'page') return { t: '日志 第' + out.pageN + ' 页' };
+    if (out.kind === 'chart') return { t: '藏宝图 · 第' + out.chartN + ' 角' };
+    if (out.kind === 'letter') return { t: '船员的信 · 第' + out.letterN + ' 封' };
     if (out.kind === 'abyss') return { t: out.fishName + ' ' + out.len + ' cm' };
+    if (out.kind === 'scrap') return { t: '残件 · 论斤 ' + money(out.scrap) };
     return { t: '空舱' };
   }
 
@@ -505,7 +567,13 @@
     watch: '<circle cx="12" cy="13.4" r="7"/><path d="M10.6 4h2.8v2.6h-2.8z"/><path d="M12 13.4v-3.4M12 13.4l2.6 1.6"/>',
     spyglass: '<path d="M3.4 10.2l4.2-2.2 12 3.2-1.6 4.6-12-3.2z"/><path d="M7.6 8l1.2 5.2"/>',
     sextant: '<path d="M4.4 17.6a10 10 0 0 1 15.2 0"/><path d="M12 17.6L19.6 7.4"/><path d="M9.4 12.4h4.4"/>',
-    figurehead: '<path d="M3.6 12.2c3.2-4.4 8.6-4.6 11.4-1.4l4 1.4-4 1.4c-2.8 3.2-8.2 3-11.4-1.4z"/><circle cx="6.6" cy="11.6" r=".8"/><path d="M15 12.2l3 3.4"/>'
+    figurehead: '<path d="M3.6 12.2c3.2-4.4 8.6-4.6 11.4-1.4l4 1.4-4 1.4c-2.8 3.2-8.2 3-11.4-1.4z"/><circle cx="6.6" cy="11.6" r=".8"/><path d="M15 12.2l3 3.4"/>',
+    lamp: '<path d="M8.6 7.4h6.8l1.4 3.2v7.2a1.4 1.4 0 0 1-1.4 1.4H8.6a1.4 1.4 0 0 1-1.4-1.4v-7.2z"/><path d="M9.4 7.4V5.6h5.2v1.8"/><path d="M12 4V2.6"/><path d="M12 10.4v4.6"/>',
+    whistle: '<path d="M4.2 12.6a6 6 0 0 1 6-6h3.2l1.4 3h4.2v3.4h-4.4a6 6 0 0 1-6 4.2 6 6 0 0 1-4.4-4.6z"/><circle cx="9.4" cy="12.6" r="1.7"/><path d="M14.6 16.2c1.6 1 3.4 1 4.6.4"/>',
+    doll: '<circle cx="12" cy="6.6" r="3"/><path d="M9 10.2h6l1.4 5.4-1.8 5.2h-5.2l-1.8-5.2z"/><path d="M9 11.4l-2.2 3.4M15 11.4l2.4 1.2"/>',
+    photo: '<rect x="3.6" y="5.4" width="16.8" height="13.2" rx="1.2"/><path d="M6.4 15.8l3.2-3.6 2.6 2.6 2-2.2 3.4 3.2"/><circle cx="9" cy="9.4" r="1.1"/>',
+    medal: '<circle cx="12" cy="14.6" r="4.6"/><path d="M9.2 10.2L7 3.2h3l2 4.2 2-4.2h3l-2.2 7"/><path d="M12 12.6v4"/>',
+    eye: '<path d="M2.8 12c3-4.6 6-6.6 9.2-6.6s6.2 2 9.2 6.6c-3 4.6-6 6.6-9.2 6.6S5.8 16.6 2.8 12z"/><circle cx="12" cy="12" r="3.4"/><circle cx="12" cy="12" r=".9"/>'
   };
   function relicArt(key) {
     var p = RELIC_ART[key] || RELIC_ART.bell;
@@ -517,7 +585,10 @@
     if (o.kind === 'relic') return '遗物';
     if (o.kind === 'mod') return '改装件';
     if (o.kind === 'page') return '航海日志';
+    if (o.kind === 'chart') return '藏宝图残片';
+    if (o.kind === 'letter') return '船员的信';
     if (o.kind === 'abyss') return '沉船鱼获';
+    if (o.kind === 'scrap') return '沉船残件';
     return '空舱';
   }
 
@@ -541,6 +612,20 @@
         '<div class="sv-page">' + o.pageText + '</div>' +
         '<div class="sv-loot-hint">六页里有 ' + WF.state.pageCount() + ' 页，在藏品柜里按顺序读是一段完整的航程。</div>';
     }
+    if (o.kind === 'chart') {
+      var cn = WF.state.chartCount(), ct = (WF.CHARTS || []).length;
+      return '<div class="sv-loot-main" style="color:#e8d2a0">' + o.chartName + '</div>' +
+        '<div class="sv-page">' + o.chartText + '</div>' +
+        '<div class="sv-loot-hint">' + cn + '/' + ct + ' 张拼在一起是一张完整的图 ——' +
+        (cn >= ct ? '已经拼齐，回到绞盘就能「按图进暗舱」。' : '还差 ' + (ct - cn) + ' 张。') + '</div>';
+    }
+    if (o.kind === 'letter') {
+      var ln = WF.state.letterCount(), lt = (WF.LETTERS || []).length;
+      return '<div class="sv-loot-main" style="color:#cfd8e2">第 ' + o.letterN + ' 封 · ' + o.letterFrom + '</div>' +
+        '<div class="sv-page">' + o.letterText + '</div>' +
+        '<div class="sv-loot-hint">写给：' + o.letterTo + '　·　已集 ' + ln + '/' + lt +
+        ' 封' + (ln >= lt ? '，今后捞上的遗物更容易是完好品相。' : '。') + '</div>';
+    }
     if (o.kind === 'abyss') {
       var fi = WF.FISH_BY_ID[o.fish] || {};
       var rk = (WF.RARITY && WF.RARITY[fi.rarity]) || { name: '普通', color: '#cfd7de' };
@@ -549,6 +634,12 @@
         '<span style="color:' + rk.color + '">' + rk.name + '</span></div>' +
         '<div class="sv-loot-sub">养在沉船鱼舱里的鱼，钓不到。' + (o.firstFish ? '图鉴已收录。' : '已在图鉴里。') + '</div>' +
         '<div class="sv-loot-hint">' + (o.full ? '鱼护满了，这条只能记进图鉴。' : '鱼护里多了一条，去鱼市卖给客人。') + '</div>';
+    }
+    if (o.kind === 'scrap') {
+      return '<div class="sv-loot-main" style="color:#b8a888">沉船残件</div>' +
+        '<div class="sv-loot-sub">铜环、铁钉、泡烂的皮带 —— 装了一兜，拿回岸上论斤卖了。</div>' +
+        '<div class="sv-metrics"><span style="color:#e8cf98">+' + money(o.scrap) + '</span></div>' +
+        '<div class="sv-loot-hint">这艘船能捞的都捞过了，剩下的只有这些。</div>';
     }
     return '<div class="sv-loot-sub">这艘船已经被搜干净了，没有别的东西可捞。</div>';
   }
@@ -613,6 +704,8 @@
     if (o.mod > 0) arr.push({ w: o.mod, t: '改装件' });
     if (o.abyss > 0) arr.push({ w: o.abyss, t: '沉船鱼获' });
     if (o.page > 0) arr.push({ w: o.page, t: '航海日志' });
+    if (o.chart > 0) arr.push({ w: o.chart, t: '藏宝图残片' });
+    if (o.letter > 0) arr.push({ w: o.letter, t: '船员的信' });
     arr.sort(function (a, b) { return b.w - a.w; });
     return arr.map(function (x) { return x.t; }).join(' · ');
   }
@@ -625,13 +718,15 @@
     box.innerHTML = WF.SALVAGE_CRATES.map(function (c, i) {
       var rk = rkOf(Math.min(4, c.tier));
       var afford = hasTicket || d.coins >= c.price;
-      return '<button class="sv-card t' + c.tier + (afford ? '' : ' no') + '" data-crate="' + i + '">' +
+      var empty = !hasContent(c);
+      return '<button class="sv-card t' + c.tier + (afford && !empty ? '' : ' no') +
+        (empty ? ' done' : '') + '" data-crate="' + i + '">' +
         '<span class="sv-card-ship">' + c.ship.split('·')[0] + '</span>' +
         '<b class="sv-card-name">' + c.name + '</b>' +
         '<span class="sv-card-desc">' + c.desc + '</span>' +
-        '<span class="sv-card-cargo">舱单　' + cargoTags(c) + '</span>' +
+        '<span class="sv-card-cargo">舱单　' + (empty ? '已捞空' : cargoTags(c)) + '</span>' +
         '<span class="sv-card-foot">' +
-        (hasTicket ? '<em class="sv-tk">用 1 张坐标</em>' : '<em>' + money(c.price) + '</em>') +
+        (empty ? '<em>已捞空</em>' : hasTicket ? '<em class="sv-tk">用 1 张坐标</em>' : '<em>' + money(c.price) + '</em>') +
         '<i style="color:' + rk.color + '">' + rk.name + '</i>' +
         '</span>' +
         '</button>';
@@ -659,11 +754,14 @@
     var scr = document.getElementById('salvScreen');
     if (scr) scr.classList.add('shelf-open');
     var rc = WF.state.relicCount(), mc = WF.state.modCount(), pc = WF.state.pageCount();
+    var chc = WF.state.chartCount(), ltc = WF.state.letterCount();
     var html = '<div class="sv-shelf">' +
       '<div class="sh-head"><b>藏品柜</b>' +
       '<span>遗物 ' + rc + '/' + WF.RELICS.length +
       ' · 改装 ' + mc + '/' + WF.SALVAGE_MODS.length +
-      ' · 日志 ' + pc + '/' + WF.LOG_PAGES.length + '</span>' +
+      ' · 日志 ' + pc + '/' + WF.LOG_PAGES.length +
+      ' · 图 ' + chc + '/' + (WF.CHARTS || []).length +
+      ' · 信 ' + ltc + '/' + (WF.LETTERS || []).length + '</span>' +
       '<button class="sh-x" id="shClose">返回绞盘</button></div>' +
       '<div class="sh-sec">遗物 <i>卖掉就没了，同一件还能再捞到</i></div><div class="sh-grid">';
 
@@ -691,6 +789,23 @@
       html += '<div class="sh-item page' + (own ? '' : ' off') + '">' +
         '<b>' + (own ? p.title : '第 ' + p.n + ' 页 · 未发现') + '</b>' +
         (own ? '<span class="sh-text">' + p.text + '</span>' : '') +
+        '</div>';
+    });
+    html += '</div><div class="sh-sec">藏宝图残片 <i>四张拼齐能在绞盘开暗舱，用掉就没了</i></div><div class="sh-grid charts">';
+    (WF.CHARTS || []).forEach(function (c) {
+      var own = WF.state.hasChart(c.id);
+      html += '<div class="sh-item chart' + (own ? '' : ' off') + '">' +
+        '<i class="sh-chart-n">' + c.n + '</i>' +
+        '<div class="sh-txt"><b>' + (own ? c.name : '残片 · 未发现') + '</b>' +
+        (own ? '<span class="sh-sub">' + c.mark + '</span>' : '') + '</div>' +
+        '</div>';
+    });
+    html += '</div><div class="sh-sec">船员的信 <i>集齐五封，遗物更容易是完好品相</i></div><div class="sh-grid pages">';
+    (WF.LETTERS || []).forEach(function (l) {
+      var own = WF.state.hasLetter(l.id);
+      html += '<div class="sh-item page' + (own ? '' : ' off') + '">' +
+        '<b>' + (own ? '第 ' + l.n + ' 封 · ' + l.from : '第 ' + l.n + ' 封 · 未发现') + '</b>' +
+        (own ? '<span class="sh-text">' + l.text + '</span>' : '') +
         '</div>';
     });
     html += '</div></div>';
@@ -740,14 +855,22 @@
   function drawStageIdle() {
     var st = $('svStage');
     if (!st) return;
+    var cc = WF.state.chartCount(), ct = (WF.CHARTS || []).length;
     st.innerHTML =
       '<div class="sv-idle">' +
       '<div class="sv-hook-art"><i></i></div>' +
       '<b>把货箱绞上来</b>' +
       '<span>左边选一档沉船，投入金币或一张坐标。<br>' +
-      '箱里只有沉船里才有的东西：<em>遗物 · 改装件 · 航海日志 · 沉船鱼获</em>。<br>' +
-      '越深的船，舱里的东西越好。</span>' +
+      '箱里只有沉船里才有的东西：<em>遗物 · 改装件 · 航海日志 · 沉船鱼获 · 藏宝图 · 船员的信</em>。<br>' +
+      '捞完别急着上浮 —— 舱壁后面还能再摸一间（越深越容易塌方）。</span>' +
+      '<div class="sv-chart-row">' +
+      '<span class="sv-chart-t">藏宝图 ' + cc + '/' + ct + '</span>' +
+      '<button class="sv-dark' + (cc >= ct ? ' on' : '') + '" id="svDark">' +
+      (cc >= ct ? '按图进暗舱 · 高档遗物' : '还差 ' + (ct - cc) + ' 张残片') + '</button>' +
+      '</div>' +
       '</div>';
+    var dk = $('svDark');
+    if (dk) dk.onclick = function () { WF.audio.click(); S.darkCabin(); };
   }
 
   var BOX_ART = '<div class="sv-boxwrap">' +
@@ -772,6 +895,14 @@
   var job = null;         // 本次作业的数据
   var rafId = 0;
   var lastTs = 0;
+
+  /* 连捞：一箱捞完不急着走，舱壁后面还有一间。
+     每深一层，费用是箱价的 45%，遗物权重更高，但塌方概率往上涨。 */
+  var deep = 0;
+  var DEEP_MAX = 3;
+  function deepCost(c) { return Math.round(c.price * 0.45 / 10) * 10; }
+  function deepRisk(lv) { return Math.min(0.34, 0.07 + 0.055 * lv); }
+  S._deep = function () { return deep; };
 
   function stopRaf() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -805,10 +936,12 @@
   ];
 
   /* ① 声呐 */
-  function startSonar(c) {
+  function startSonar(c, meta) {
+    meta = meta || {};
     phase = 'sonar';
     var M = mods();
-    job = { c: c, echo: null, integrity: 1, load: 1, tier: c.tier };
+    job = { c: c, echo: null, integrity: 1, load: 1, tier: c.tier,
+      idx: meta.idx == null ? 0 : meta.idx, chartHome: !!meta.chartHome };
     var st = $('svStage');
     if (!st) return;
     var n = 6 + (M.blip || 0);
@@ -951,9 +1084,12 @@
     var luck = Math.min(1.65, 0.75 + 0.55 * integ * (d.echo ? d.echo.q : 1));
     var perfect = (reason === 'ok' && d.integrity >= 0.999);
     phase = null;
+    /* 连捞越深，舱壁越不结实：塌了就只剩一把锈泥，投入的钱不退 */
+    var doomed = deep > 0 && reason !== 'snap' ? Math.random() < deepRisk(deep) : false;
     hoist(d.c, {
       mul: mul, luck: luck, integ: integ, reason: reason,
-      perfect: perfect, echo: d.echo ? d.echo.size : 1
+      perfect: perfect, echo: d.echo ? d.echo.size : 1,
+      deep: deep, collapse: doomed, chartHome: !!d.chartHome, idx: d.idx
     });
   }
 
@@ -978,22 +1114,39 @@
     });
 
     later(1100, function () {
-      var drop = S.roll(c, opt);
+      var drop = opt.collapse
+        ? { kind: 'none', crate: c.id, tier: c.tier, collapsed: true }
+        : S.roll(c, opt);
       lastDrop = drop;
       wrap.classList.add('open');
-      var grade = opt.reason === 'snap'
-        ? '断绳 · 只捞回一部分'
-        : opt.integ === 1 ? '完整度 100% · 一网到底'
-          : opt.integ >= 0.85 ? '完整度 86% · 略带磕碰'
-            : '完整度 62% · 箱子进了水';
+      var grade = opt.collapse
+        ? '暗舱塌方 · 只带回一把锈泥'
+        : opt.reason === 'snap'
+          ? '断绳 · 只捞回一部分'
+          : opt.integ === 1 ? '完整度 100% · 一网到底'
+            : opt.integ >= 0.85 ? '完整度 86% · 略带磕碰'
+              : '完整度 62% · 箱子进了水';
+      var idx = opt.idx == null ? 0 : opt.idx;
+      var hasMore = hasContent(c);
+      var canDeep = !opt.chartHome && deep < DEEP_MAX && !!hasMore;
+      var dc = deepCost(c);
       var card = document.createElement('div');
       card.className = 'sv-loot t' + c.tier + ' k-' + drop.kind;
       card.innerHTML =
-        '<div class="sv-loot-tag">' + lootTag(drop) + '</div>' +
-        lootBody(drop, c) +
-        '<div class="sv-grade' + (opt.reason === 'snap' ? ' bad' : '') + '">' + grade + '</div>' +
+        '<div class="sv-loot-tag">' + (opt.chartHome ? '按图进舱' : lootTag(drop)) + '</div>' +
+        (opt.collapse
+          ? '<div class="sv-loot-sub">舱壁在你身后垮了下来。这一趟下去的钱和工夫都留在水里了 —— 别贪，也别一次贪两层。</div>'
+          : lootBody(drop, c)) +
+        (drop.extraPage ? '<div class="sv-loot-sub" style="margin-top:6px">舱里还压着一页日志：<b>' +
+          drop.extraPage.title + '</b></div>' : '') +
+        '<div class="sv-grade' + (opt.reason === 'snap' || opt.collapse ? ' bad' : '') + '">' + grade + '</div>' +
         (opt.perfect ? '<div class="sv-bonus">三段全绿 · 额外捞到一张沉船坐标</div>' : '') +
-        '<button class="sv-take" id="svTake">收下</button>';
+        (deep > 0 ? '<div class="sv-bonus">暗舱第 ' + deep + ' 间</div>' : '') +
+        '<div class="sv-loot-btns">' +
+        '<button class="sv-take" id="svTake">' + (canDeep ? '收工上浮' : '收下') + '</button>' +
+        (canDeep ? '<button class="sv-deep" id="svDeep">再摸一间 <i>' + money(dc) + '</i>' +
+          '<em>塌方 ' + Math.round(deepRisk(deep + 1) * 100) + '%</em></button>' : '') +
+        '</div>';
       wrap.appendChild(card);
       requestAnimationFrame(function () { card.classList.add('in'); });
       if (opt.perfect) S.ticket(1);
@@ -1008,39 +1161,79 @@
         if (tk) tk.onclick = function () {
           busy = false;
           phase = null;
+          deep = 0;
           drawStageIdle();
           render();
+        };
+        var dk2 = $('svDeep');
+        if (dk2) dk2.onclick = function () {
+          var st = WF.state.data;
+          if ((st.salvageTickets || 0) > 0) WF.state.takeTicket();
+          else if (st.coins >= dc) WF.state.spend(dc);
+          else { WF.ui.toast('金币不够：再摸一间要 ' + money(dc), 2200); return; }
+          busy = false;
+          phase = null;
+          begin(idx, { free: true, deep: true });
         };
       });
     });
   }
 
-  function begin(idx) {
+  /* 这条船还有没有值得下水的理由：六类收藏还缺什么，或者沉船鱼还没进图鉴 */
+  function hasContent(c) {
+    if (relicPool(c).length || modPool(c).length || pagePool().length ||
+      chartPool().length || letterPool().length) return true;
+    return abyssPool().some(function (f) { return !WF.state.codexHas(f.id); });
+  }
+  S.hasContent = function (i) { var c = WF.SALVAGE_CRATES[i]; return !!c && hasContent(c); };
+
+  function begin(idx, opt) {
+    opt = opt || {};
     if (busy) return;
     var c = WF.SALVAGE_CRATES[idx];
     if (!c) return;
-    /* 这档船能出的东西都集齐了就别再收费开箱 */
-    if (!relicPool(c).length && !modPool(c).length && !pagePool().length) {
+    /* 这档船能出的东西都集齐了就别再收费开箱（连捞不受这条限制） */
+    if (!opt.free && !hasContent(c)) {
       WF.ui.toast('这艘船能捞的都捞完了，换一档更深的下水', 2600);
       return;
     }
     var d = WF.state.data;
-    var useTicket = (d.salvageTickets || 0) > 0;
-    if (!useTicket) {
-      if (d.coins < c.price) {
-        WF.ui.toast('金币不够：' + c.name + ' 要 ' + money(c.price), 2400);
-        return;
+    if (!opt.free) {
+      var useTicket = (d.salvageTickets || 0) > 0;
+      if (!useTicket) {
+        if (d.coins < c.price) {
+          WF.ui.toast('金币不够：' + c.name + ' 要 ' + money(c.price), 2400);
+          return;
+        }
+        WF.state.spend(c.price);
+      } else {
+        WF.state.takeTicket();
       }
-      WF.state.spend(c.price);
-    } else {
-      WF.state.takeTicket();
     }
+    deep = opt.deep ? Math.min(DEEP_MAX, deep + 1) : 0;
     busy = true;
     lastDrop = null;
     shelfOpen = false;
     render();
-    startSonar(c);
+    startSonar(c, { idx: idx });
   }
+
+  /* 按图进暗舱：消耗整套藏宝图，跳过普通四类，必出高档遗物 + 一页日志。
+     图会被用掉，所以要再攒一轮 —— 这是四张小奖兑现成一次大奖的出口。 */
+  S.darkCabin = function () {
+    if (busy || phase) { WF.ui.toast('先把这一箱收上来', 1600); return; }
+    if (!WF.state.chartFull()) {
+      WF.ui.toast('藏宝图还差 ' + ((WF.CHARTS || []).length - WF.state.chartCount()) + ' 张', 2200);
+      return;
+    }
+    var c = WF.SALVAGE_CRATES[4];
+    WF.state.consumeCharts();
+    deep = 0;
+    busy = true;
+    lastDrop = null;
+    render();
+    startSonar(c, { idx: 4, chartHome: true });
+  };
 
   S.update = function (dt) {
     if (winch && winch.userData.spin) {
@@ -1068,4 +1261,7 @@
 
   S.begin = begin;
   S.render = render;
+  /* 调试口：无头环境下 rAF 只有一两帧，三段作业跑不完，留个直接出结果的入口 */
+  S._hoist = hoist;
+  S._deepRisk = deepRisk;
 })();

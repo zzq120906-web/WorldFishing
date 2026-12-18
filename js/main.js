@@ -5,7 +5,7 @@
   var U = WF.util;
   var main = WF.main = {};
   /* 版本口径：index.html 顶上的内联脚本会用这个值判断"是不是拿到了旧页面" */
-  main.build = 'b25';
+  main.build = 'b26';
   var paused = false;
   var clock = null, running = false;
   var canvas = null;
@@ -527,6 +527,7 @@
   }
 
   /* 左下角虚拟摇杆：只负责沿岸走位，和右侧的抛投/收线互不抢手势 */
+  var runHold = false;
   function bindStick() {
     var base = document.getElementById('stick');
     var knob = document.getElementById('stickKnob');
@@ -547,10 +548,12 @@
     function move(e) {
       if (!active || e.pointerId !== pid) return;
       var dx = (e.clientX - cx) / R, dy = (e.clientY - cy) / R;
-      var len = Math.sqrt(dx * dx + dy * dy);
-      if (len > 1) { dx /= len; dy /= len; }
+      var raw = Math.sqrt(dx * dx + dy * dy);
+      if (raw > 1) { dx /= raw; dy /= raw; }
       knob.style.transform = 'translate(' + (dx * R * 0.72) + 'px,' + (dy * R * 0.72) + 'px)';
       WF.world.setMoveInput(-dy, dx);
+      /* 摇杆推到最外圈就是跑：手不用离开摇杆去够跑键 */
+      if (WF.world.setSprint) WF.world.setSprint(raw > 0.92 || runHold);
       e.preventDefault();
     }
     function end(e) {
@@ -559,11 +562,39 @@
       knob.style.transform = 'translate(0,0)';
       base.classList.remove('on');
       WF.world.setMoveInput(0, 0);
+      if (WF.world.setSprint) WF.world.setSprint(runHold);
     }
     base.addEventListener('pointerdown', start);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
+
+    /* 跑步键：按住就跑，松开就停（和摇杆推到外圈是一回事） */
+    var rb = document.getElementById('btnRun');
+    if (rb) {
+      var runDown = function (e) {
+        runHold = true;
+        rb.classList.add('on');
+        if (WF.world.setSprint) WF.world.setSprint(true);
+        if (e && e.preventDefault) e.preventDefault();
+        if (e && e.stopPropagation) e.stopPropagation();
+      };
+      var runUp = function (e) {
+        runHold = false;
+        rb.classList.remove('on');
+        if (WF.world.setSprint) WF.world.setSprint(false);
+        if (e && e.preventDefault) e.preventDefault();
+        if (e && e.stopPropagation) e.stopPropagation();
+      };
+      rb.addEventListener('pointerdown', runDown);
+      rb.addEventListener('pointerup', runUp);
+      rb.addEventListener('pointercancel', runUp);
+      rb.addEventListener('pointerleave', runUp);
+      rb.addEventListener('touchstart', function (e) { e.preventDefault(); runDown(e); }, { passive: false });
+      rb.addEventListener('touchend', function (e) { e.preventDefault(); runUp(e); }, { passive: false });
+      rb.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      window.addEventListener('blur', function () { runHold = false; rb.classList.remove('on'); });
+    }
   }
 
   /* ---------------- 触屏主操作键：一颗键，三种身份 ----------------

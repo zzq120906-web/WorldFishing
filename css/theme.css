@@ -2034,3 +2034,123 @@ body.touch.st-hooked #actBar{ left:12px;right:auto;justify-content:flex-start; }
     width:auto !important;max-height:calc(100vh - 74px);
   }
 }
+
+/* ============================================================
+   第 26 轮
+   · 联机面板里的"房间里的人"
+   · 手机摇杆旁的"跑"键
+   ============================================================ */
+#netWho{
+  margin-top:8px;padding:9px 10px 8px;border:1px solid rgba(190,160,110,.26);
+  border-radius:3px;background:linear-gradient(180deg,rgba(28,24,18,.72),rgba(18,15,12,.72));
+}
+#netWho .nw-title{
+  font-size:10.5px;letter-spacing:.18em;color:#a89372;margin-bottom:6px;
+}
+#netWho .nw-row{
+  display:flex;align-items:baseline;gap:7px;padding:3px 0;font-size:12px;
+  border-top:1px dashed rgba(190,160,110,.14);
+}
+#netWho .nw-row:first-child{ border-top:0; }
+#netWho .nw-tag{
+  flex:0 0 auto;font-size:10px;padding:1px 6px;border-radius:2px;
+  color:#e6d6b4;background:rgba(150,120,70,.30);border:1px solid rgba(190,160,110,.28);
+}
+#netWho .nw-row.me .nw-tag{ color:#0f1a17;background:#8fbfa6;border-color:#8fbfa6; }
+#netWho .nw-nm{ flex:0 0 auto;color:#f0e6d2;font-weight:600; }
+#netWho .nw-sub{ flex:1 1 auto;text-align:right;color:#9aa79f;font-style:normal;font-size:11px; }
+
+/* 手机跑步键：贴在摇杆右上，按住就跑 */
+#btnRun{
+  position:fixed;z-index:52;display:none;
+  left:calc(env(safe-area-inset-left,0px) + 108px);
+  bottom:calc(env(safe-area-inset-bottom,0px) + 96px);
+  width:62px;height:62px;border-radius:50%;
+  border:1px solid rgba(190,170,130,.42);
+  background:radial-gradient(circle at 35% 30%,rgba(52,66,60,.92),rgba(18,24,22,.92));
+  color:#e8dcc2;font-size:13px;letter-spacing:.06em;
+  box-shadow:0 4px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08);
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+#btnRun.on{
+  background:radial-gradient(circle at 35% 30%,rgba(126,168,140,.95),rgba(38,66,54,.95));
+  color:#0e1a14;border-color:#a8d8bc;
+  box-shadow:0 0 0 3px rgba(140,210,170,.20),0 4px 14px rgba(0,0,0,.4);
+}
+body.touch #btnRun{ display:block; }
+body.ui-busy #btnRun, body.holding #btnRun{ display:none; }
+@media (max-height:420px){
+  #btnRun{ width:54px;height:54px;left:calc(env(safe-area-inset-left,0px) + 96px);bottom:calc(env(safe-area-inset-bottom,0px) + 78px); }
+}
+
+/* ============================================================
+   第 26 轮 · 沉船打捞扩容
+   ① 结果卡里的两个按钮（收工 / 再摸一间）
+   ② 舞台上的藏宝图行与"按图进暗舱"
+   ③ 藏品柜里新增的图册与信册
+   ============================================================ */
+.sv-loot-btns{ display:flex; gap:8px; margin-top:10px; }
+.sv-loot-btns .sv-take{ flex:1 1 auto; margin-top:0; }
+.sv-loot .sv-deep{
+  flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:1px;
+  padding:6px 12px;border-radius:3px;cursor:pointer;
+  border:1px solid rgba(200,160,96,.55);
+  background:linear-gradient(180deg,rgba(78,60,32,.92),rgba(46,34,18,.92));
+  color:#f0dcb0;font-size:12px;line-height:1.25;
+}
+.sv-loot .sv-deep i{ font-style:normal;font-size:13px;color:#ffd88a;letter-spacing:.02em; }
+.sv-loot .sv-deep em{ font-style:normal;font-size:10px;color:#c98f74;letter-spacing:.04em; }
+.sv-loot .sv-deep:hover{ border-color:#e0b878;background:linear-gradient(180deg,rgba(96,74,40,.95),rgba(58,44,24,.95)); }
+.sv-loot .sv-deep:active{ transform:translateY(1px); }
+
+.sv-idle .sv-chart-row{
+  margin-top:12px;padding-top:10px;border-top:1px dashed rgba(190,160,110,.22);
+  display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+}
+.sv-idle .sv-chart-t{ font-size:11.5px;letter-spacing:.08em;color:#a89372; }
+.sv-idle .sv-dark{
+  padding:5px 12px;border-radius:3px;font-size:12px;cursor:pointer;
+  border:1px solid rgba(150,130,100,.30);background:rgba(30,27,22,.75);color:#8b8172;
+}
+.sv-idle .sv-dark.on{
+  border-color:rgba(226,190,120,.72);color:#ffe0a6;
+  background:linear-gradient(180deg,rgba(92,68,30,.95),rgba(52,38,18,.95));
+  box-shadow:0 0 0 3px rgba(226,190,120,.12);
+}
+.sv-idle .sv-dark.on:hover{ border-color:#f0cf90; }
+
+.sh-grid .sh-item.chart{ align-items:center; }
+.sh-grid .sh-item.chart .sh-chart-n{
+  flex:0 0 auto;width:20px;height:20px;line-height:18px;text-align:center;
+  font-style:normal;font-size:11px;color:#e0c48a;
+  border:1px solid rgba(200,170,110,.42);border-radius:2px;background:rgba(70,54,28,.6);
+}
+.sh-grid.pages .sh-item.page b{ color:#dfe6ee; }
+@media (max-width:520px){
+  .sv-loot-btns{ flex-direction:column; }
+  .sv-loot .sv-deep{ flex-direction:row;justify-content:center;gap:8px; }
+}
+
+/* 已经捞空的箱子：整张压暗，脚部写"已捞空" */
+.sv-card.done{ opacity:.52; filter:grayscale(.55); }
+.sv-card.done .sv-card-foot em{ color:#9a8f7c; letter-spacing:.08em; }
+
+/* 结果卡在矮屏/手机上会比舞台高：给内部滚动，别把标题和名字顶出画面 */
+@media (max-height:900px){
+  .sv-loot{ bottom:3%; max-height:88%; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+}
+@media (max-width:520px){
+  .sv-loot{ padding:13px 18px 12px; }
+  .sv-loot-sub{ max-width:100%; }
+  .sv-loot.k-relic, .sv-loot.k-page, .sv-loot.k-abyss{ min-width:0; width:min(94%, 340px); }
+}
+
+/* 手机上结果卡直接从面板里“浮”出来，占满屏宽，能滚动看全文 */
+@media (max-width:520px){
+  .sv-loot{
+    position:fixed; left:50%;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+    max-height:min(76vh, 620px); width:min(92vw, 360px);
+    overflow-y:auto; -webkit-overflow-scrolling:touch;
+  }
+}

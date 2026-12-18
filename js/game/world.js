@@ -621,6 +621,14 @@
     if (e.key === 'Shift') sprint = false;
   });
   window.addEventListener('blur', function () { sprint = false; });
+  /* 手机上没有 Shift：摇杆推到底 / 按住"跑"键都走这里 */
+  W.setSprint = function (on) {
+    on = !!on;
+    if (sprint === on) return;
+    sprint = on;
+    document.body.classList.toggle('sprinting', on);
+  };
+  W.isSprint = function () { return sprint; };
 
   W.setAim = function (nx, ny) {
     aimTarget.x = U.clamp(nx, -1, 1);

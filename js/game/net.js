@@ -41,6 +41,7 @@
   var sendT = 0, hbT = 0;
   var showUntil = 0;
   var cardTimer = 0;
+  var whoT = 0;
 
   N.connected = false;
 
@@ -727,7 +728,8 @@
       if (!peer) peer = {};
       peer.name = m.n || peer.name || '钓友';
       showCard(peer.name, m.f);
-      if (avatar) { avatar.setName(peer.name); avatar.raise(m.f, 9000); }
+      if (avatar) { avatar.setName(peer.name); avatar.raise(m.f, 12000); }
+      roster();
       return;
     }
     if (m.t === 'bye') {
@@ -865,7 +867,9 @@
     g.visible = false;
     w.scene.add(g);
 
-    var curFishId = null, curFishMesh = null, raiseUntil = 0;
+    var curFishId = null, curFishMesh = null, raiseUntil = 0, showFish = null;
+    /* 位置/朝向做插值：8 Hz 的包直接贴上去会一顿一顿，按时间追才顺 */
+    var tgPos = new THREE.Vector3(0, 0, 0), tgYaw = 0, gotFirst = false;
     var api = {
       group: g,
       fishHolder: fishHolder,
@@ -879,10 +883,13 @@
         sp.name = 'tag';
         g.add(sp);
       },
+      isRaising: function () { return performance.now() < raiseUntil; },
       raise: function (f, ms) {
-        raiseUntil = performance.now() + (ms || 8000);
-        api.setFish(f);
+        raiseUntil = performance.now() + (ms || 10000);
+        showFish = f || null;
+        api.setFish(showFish);
         g.visible = true;
+        if (!fishHolder.visible) fishHolder.visible = true;
       },
       setFish: function (f) {
         var id = f ? f.id : null;
@@ -895,29 +902,55 @@
         var mesh = WF.buildFishMesh(sp);
         var L = Math.max(0.26, Math.min(0.62, (f.len || 30) / 100 * 0.55 + 0.16));
         mesh.scale.setScalar(L);
-        mesh.rotation.y = Math.PI * 0.5;
+        /* 鱼横着捧在胸前：长轴朝左右，侧身对着别人，才看得清是什么鱼 */
+        mesh.rotation.set(0, 0, 0);
         mesh.position.set(0, 0, 0.02);
         fishHolder.add(mesh);
         curFishMesh = mesh;
       },
       sync: function (p) {
         if (!p || !p.pos) return;
-        g.position.set(p.pos[0], Math.max(0.05, p.pos[1]), p.pos[2]);
-        g.rotation.y = p.yaw || 0;
-        api.setFish(p.f || null);
-        /* 手上的鱼：举起展示时抬高，平时挂在身前 */
+        tgPos.set(p.pos[0], Math.max(0.05, p.pos[1]), p.pos[2]);
+        /* 相机 yaw 和"人"的朝向差半个圆：不加这一下，对方永远是背对着你的 */
+        tgYaw = (p.yaw || 0) + Math.PI;
+        if (!gotFirst) {
+          gotFirst = true;
+          g.position.copy(tgPos);
+          g.rotation.y = tgYaw;
+        }
+        /* 正在给他看鱼的时候，别被这一帧的"空手"状态把鱼擦掉 */
+        if (performance.now() < raiseUntil) api.setFish(showFish);
+        else api.setFish(p.f || null);
+
         var raising = performance.now() < raiseUntil;
-        fishHolder.position.set(0, raising ? 1.42 : 1.02, raising ? 0.36 : 0.30);
-        fishHolder.rotation.x = raising ? -0.5 : 0;
+        fishHolder.position.set(0, raising ? 1.34 : 1.02, raising ? 0.40 : 0.30);
+        fishHolder.rotation.set(raising ? -0.12 : 0, raising ? 0 : 0, raising ? 0.10 : 0);
         /* 只在他和我在同一片水域时才站得出来，避免出现"人在别的钓场却飘在眼前" */
         var myRegion = (WF.world && WF.world.region && WF.world.region.id) || '';
         var samePlace = !p.region || !myRegion || p.region === myRegion;
         g.visible = !!(open && !p.inShop && samePlace);
+        if (g.visible) roster();
       },
-      tick: function (t) {
+      tick: function (dt, t) {
         if (!g.visible) return;
+        /* 按帧时间追目标位置：远处一步跨完，近处慢慢贴，避免抖动 */
+        var k = Math.min(1, (dt || 0.016) * 12);
+        g.position.lerp(tgPos, k);
+        var dy = tgYaw - g.rotation.y;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        g.rotation.y += dy * Math.min(1, (dt || 0.016) * 14);
         g.position.y += Math.sin(t * 1.6) * 0.0008;
-        if (curFishMesh) WF.fishSwing && WF.fishSwing(curFishMesh, t * 1.2, 0.03, 0.006);
+        if (curFishMesh) {
+          var raising = performance.now() < raiseUntil;
+          WF.fishSwing && WF.fishSwing(curFishMesh, t * (raising ? 0.7 : 1.2), 0.03, 0.006);
+          if (raising) {
+            /* 举着鱼慢慢转个角度，让对面看清侧面和腹部 */
+            var sw = Math.sin(t * 0.7) * 0.5;
+            curFishMesh.rotation.y = sw;
+            fishHolder.position.y = 1.34 + Math.sin(t * 1.1) * 0.012;
+          }
+        }
       }
     };
     return api;
@@ -931,6 +964,46 @@
 
   /* ---------------- 面板 ---------------- */
   var failMsg = '', failUntil = 0;
+
+  /* 房间里都有谁：房主一行、钓友一行，谁手上举着鱼也写清楚 */
+  var whoKey = '';
+  function roster() {
+    var box = $('netWho'), list = $('netWhoList');
+    if (!box || !list) return;
+    var on = !!(open || (role === 'host' && roomCode));
+    if (!on) {
+      if (!box.hidden) { box.hidden = true; whoKey = ''; }
+      return;
+    }
+    var otherName = (peer && peer.name) || '钓友';
+    var otherFish = (peer && peer.f && peer.f.name) || '';
+    var mineFish = '';
+    try {
+      var c = currentFish();
+      if (c) mineFish = c.name || '';
+    } catch (e) { }
+    var raising = !!(avatar && avatar.isRaising && avatar.isRaising());
+    var rows = [];
+    if (role === 'host') {
+      rows.push({ me: true, tag: '房主', nm: myName, sub: mineFish ? '手上：' + mineFish : '岸边等着' });
+      if (open) rows.push({ me: false, tag: '钓友', nm: otherName, sub: raising && otherFish ? '正在给你看：' + otherFish : (otherFish ? '手上：' + otherFish : '在你旁边') });
+    } else {
+      rows.push({ me: false, tag: '房主', nm: open ? otherName : '（等应答）', sub: raising && otherFish ? '正在给你看：' + otherFish : '就在这片水边' });
+      rows.push({ me: true, tag: '我', nm: myName, sub: mineFish ? '手上：' + mineFish : '岸边等着' });
+    }
+    var key = JSON.stringify(rows);
+    if (key === whoKey) { if (box.hidden) box.hidden = false; return; }
+    whoKey = key;
+    list.innerHTML = rows.map(function (r) {
+      return '<div class="nw-row' + (r.me ? ' me' : '') + '">' +
+        '<span class="nw-tag">' + r.tag + '</span>' +
+        '<b class="nw-nm">' + (r.nm || '钓友') + '</b>' +
+        '<i class="nw-sub">' + (r.sub || '') + '</i></div>';
+    }).join('');
+    box.hidden = false;
+  }
+  N.roster = roster;
+
   function status() {
     var el = $('netStatus');
     if (!el) return;
@@ -943,6 +1016,7 @@
       var lv0 = $('netLeave'); if (lv0) lv0.hidden = !(peerObj || open || stage);
       if ($('holdShowBtn')) $('holdShowBtn').hidden = !open;
       var cd0 = $('netCode'); if (cd0) cd0.textContent = roomCode || '——';
+      roster();
       return;
     }
     if (open) {
@@ -991,6 +1065,7 @@
     if ($('holdShowBtn')) $('holdShowBtn').hidden = !open;
     var cd = $('netCode');
     if (cd) cd.textContent = roomCode || '——';
+    roster();
   }
 
   /* 排查用：控制台里 WF.net.debug() 就能看到房主/客人各自的真实状态 */
@@ -1153,11 +1228,15 @@
   /* 每帧：发位置、刷新替身 */
   N.update = function (dt, t) {
     if (!avatar && WF.world && WF.world.scene) avatar = buildAvatar();
-    if (avatar) avatar.tick(t || 0);
+    if (avatar) avatar.tick(dt, t || 0);
+    /* 房间成员那一栏：半秒刷一次就够，谁在看鱼也能跟上 */
+    whoT += dt || 0;
+    if (whoT >= 0.4) { whoT = 0; roster(); }
     if (!open) return;
     sendT += dt;
     hbT += dt;
-    if (sendT >= 0.12) { sendT = 0; pushState(); }
+    /* 20 Hz：以前 8 Hz，对方走起来像幻灯片；单包才一百多字节，这点带宽换手感值 */
+    if (sendT >= 0.05) { sendT = 0; pushState(); }
     /* 每 2 秒也说一句，防止对方以为掉线 */
     if (hbT >= 2) { hbT = 0; send({ t: 'hi', n: myName }); }
   };

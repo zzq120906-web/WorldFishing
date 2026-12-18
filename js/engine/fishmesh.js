@@ -891,26 +891,31 @@
     }
     /* 注意：所有尺寸都要比该处的体表大一圈（×1.4 以上）。
        之前按 1.0 给，嘴整个埋在吻端的球面里，鱼头看着就是个圆筒 */
-    lip(H * p0 * 0.30, W * p0 * 1.55, H * p0 * 0.32, lipMat);     /* 上唇：稍微厚一点 */
-    lip(H * p0 * 0.25, W * p0 * 1.48, -H * p0 * 0.30, lipMat);    /* 下唇 */
-    var mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mouthMat);
-    mouth.scale.set(L * 0.030, H * p0 * 0.28, W * p0 * 1.60);
-    mouthGrp.add(mouth);
+    /* 第 26 轮：去掉了吻端那圈"甜甜圈"口环（torus）——正面看是两道厚嘴唇套着，
+       近景特别假。改成真实鱼嘴的三件套：两片薄唇 + 一道横向暗缝 + 里面的口腔。 */
+    var lipUp = lip(H * p0 * 0.19, W * p0 * 1.26, H * p0 * 0.24, lipMat);
+    var lipDn = lip(H * p0 * 0.16, W * p0 * 1.20, -H * p0 * 0.22, lipMat);
+    /* 口裂：很薄的一层，宽而扁，正面看是一条横向的"眼形"暗缝 */
+    var gape = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), mouthMat);
+    gape.scale.set(L * 0.014, H * p0 * 0.15, W * p0 * 1.15);
+    gape.position.set(L * 0.002, 0, 0);
+    mouthGrp.add(gape);
     /* 口腔内壁：一张嘴就能看见里面那点暗红，比一个黑洞真实 */
     var gullet = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({
       color: '#4a1a17', roughness: 0.86, metalness: 0.0
     }));
-    gullet.scale.set(L * 0.024, H * p0 * 0.30, W * p0 * 1.30);
-    gullet.position.set(L * 0.010, 0, 0);
+    gullet.scale.set(L * 0.020, H * p0 * 0.24, W * p0 * 1.02);
+    gullet.position.set(-L * 0.006, 0, 0);
     mouthGrp.add(gullet);
-
-    /* 吻端再套一道口裂环：从任何角度看都能认出"这是嘴"，
-       不然近景就是一个球，怎么打光都像鱼雷头 */
-    var slit = new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 8, 30), mouthMat);
-    slit.scale.set(W * p0 * 1.30, H * p0 * 0.50, L * 0.014);
-    slit.position.set(-L * 0.008, 0, 0);
-    slit.rotation.y = Math.PI / 2;
-    mouthGrp.add(slit);
+    /* 唇缘后面补一小块"吻端肉"：把唇和头连起来，不然两片唇像贴上去的 */
+    var snoutPad = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12),
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(fi.c1).multiplyScalar(0.86),
+        roughness: 0.62, metalness: 0.02
+      }));
+    snoutPad.scale.set(L * 0.020, H * p0 * 0.42, W * p0 * 1.22);
+    snoutPad.position.set(-L * 0.012, 0, 0);
+    mouthGrp.add(snoutPad);
 
     /* 鳃盖后缘：一道道暗缝，侧面才分得清"头"。
        位置改成跟着 headEnd 走 —— 头长的鲟和头短的石斑，鳃盖不能长在同一个坐标上 */
