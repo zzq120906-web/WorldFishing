@@ -863,12 +863,25 @@
       '<div class="sc-wallet">身上 ' + U.formatMoney(WF.state.data.coins) + ' 金币</div>' +
       '<button class="sc-close" data-act="close">放回货架</button>';
     cardEl.classList.add('show');
-    var w = Math.min(334, window.innerWidth - 32);
-    var left = Math.min(window.innerWidth - w - 16, Math.max(12, cx + 26));
-    var topv = Math.min(window.innerHeight - 340, Math.max(60, cy - 150));
+    var narrow = window.innerWidth <= 700;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var w = Math.min(334, vw - 32);
+    var left = Math.min(vw - w - 16, Math.max(12, cx + 26));
     cardEl.style.width = w + 'px';
     cardEl.style.left = Math.max(12, left) + 'px';
-    cardEl.style.top = Math.max(12, topv) + 'px';
+    /* 关键：先按真实高度量一遍再定位。以前写死 innerHeight-340，
+       横屏手机上卡片比这个高，底部"付钱"就被顶到屏幕外了 */
+    var ch = cardEl.offsetHeight;
+    var topv = Math.max(10, Math.min(vh - ch - 10, cy - 150));
+    if (narrow || vh <= 620) {
+      /* 小屏 / 矮屏走"贴底纸条"或"贴右边"，交给 CSS 定位，这里只兜个上限 */
+      cardEl.style.top = '';
+      if (narrow) { cardEl.style.left = ''; cardEl.style.width = ''; }
+      else { cardEl.style.left = ''; }
+    } else {
+      cardEl.style.top = topv + 'px';
+    }
+    cardEl.scrollTop = 0;
 
     cardEl.querySelectorAll('button').forEach(function (btn) {
       btn.onclick = function () {
@@ -980,6 +993,62 @@
         showCard(pick, cx, cy, true);
       };
     });
+    shelfSyncFoot();
+  }
+
+  /* 清单底下还有货时，页脚直接告诉玩家"往上滑"，别让人以为货就这几件 */
+  function shelfSyncFoot() {
+    shelfNode();
+    if (!shelfListEl) return;
+    var foot = shelfEl && shelfEl.querySelector('.sf-foot');
+    if (!foot) return;
+    if (!foot.dataset.base) foot.dataset.base = foot.textContent;
+    var gap = shelfListEl.scrollHeight - shelfListEl.clientHeight;
+    if (gap < 6) { foot.textContent = foot.dataset.base; return; }
+    if (shelfListEl.scrollTop >= gap - 6) { foot.textContent = '已经到底了 · 点一行看详情'; return; }
+    /* 数一数还有几行压在下沿外面：用屏幕坐标算，别跟 offsetParent 较劲 */
+    var listRect = shelfListEl.getBoundingClientRect();
+    var hidden = 0;
+    for (var i = 0; i < shelfListEl.children.length; i++) {
+      if (shelfListEl.children[i].getBoundingClientRect().top >= listRect.bottom - 2) hidden++;
+    }
+    foot.textContent = '▼ 下面还有 ' + Math.max(1, hidden) + ' 件 · 往上滑';
+  }
+  /* 有些安卓 WebView / 内嵌浏览器在 overflow 容器里滚不动，
+     手指上下拖自己接管，保证"一定能滑" */
+  function hookShelfDrag() {
+    shelfNode();
+    if (!shelfListEl || shelfListEl.__dragHooked) return;
+    shelfListEl.__dragHooked = true;
+    var y0 = 0, x0 = 0, top0 = 0, dragging = false, decided = false;
+    shelfListEl.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) { dragging = false; return; }
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
+      top0 = shelfListEl.scrollTop; dragging = true; decided = false;
+    }, { passive: true });
+    shelfListEl.addEventListener('touchmove', function (e) {
+      if (!dragging || e.touches.length !== 1) return;
+      var dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+      if (!decided) {
+        if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+        if (Math.abs(dx) > Math.abs(dy)) { dragging = false; return; }  /* 横着划不管 */
+        decided = true;
+      }
+      if (shelfListEl.scrollHeight <= shelfListEl.clientHeight + 2) return;
+      e.preventDefault();                       /* 关掉原生滚动，改成自己算，避免抖成两倍速 */
+      shelfListEl.scrollTop = top0 - dy;
+      shelfSyncFoot();
+    }, { passive: false });
+    shelfListEl.addEventListener('touchend', function () { dragging = false; }, { passive: true });
+    shelfListEl.addEventListener('touchcancel', function () { dragging = false; }, { passive: true });
+    shelfListEl.addEventListener('scroll', shelfSyncFoot, { passive: true });
+    /* 桌面滚轮：滚轮事件落在行按钮上时也照样滚 */
+    shelfListEl.addEventListener('wheel', function (e) {
+      if (shelfListEl.scrollHeight <= shelfListEl.clientHeight + 2) return;
+      shelfListEl.scrollTop += e.deltaY;
+      e.preventDefault();
+      shelfSyncFoot();
+    }, { passive: false });
   }
 
   S.openShelf = function () {
@@ -987,8 +1056,13 @@
     if (!shelfEl) return;
     hideCard();
     shelfBuild();
+    hookShelfDrag();
     shelfEl.classList.add('show');
     document.body.classList.add('shelf-on');
+    /* 面板刚 show 时列表还没有高度，等一帧再算"下面还有几件" */
+    setTimeout(function () {
+      if (shelfEl.classList.contains('show')) { shelfListEl.scrollTop = 0; shelfSyncFoot(); }
+    }, 30);
   };
   S.closeShelf = function () {
     shelfNode();
