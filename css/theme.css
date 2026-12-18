@@ -2154,3 +2154,129 @@ body.ui-busy #btnRun, body.holding #btnRun{ display:none; }
     overflow-y:auto; -webkit-overflow-scrolling:touch;
   }
 }
+
+/* ============================================================
+   第 28 轮 · 手机竖屏键位重排
+   ------------------------------------------------------------
+   实测（390×844）旧布局的四处打架：
+     · 底栏高 118px，摇杆 / 主键的下沿直接插进底栏里 10px 以上
+     · "跑"键被塞在摇杆和主键中间，还压在底栏上 28px（等于按不到）
+     · 搏鱼面板底部盖住摇杆上沿，手指想走位会先点到面板
+     · 所有键都贴着屏幕最下 96px，右撇子拇指一伸就撞底栏
+   现在按"底栏 → 拇指排（摇杆 / 主键）→ 功能列 → 提示"四层往上排，
+   每层之间固定留 8–10px，横竖屏都只改尺寸不改结构。
+   ============================================================ */
+@media (max-width: 560px) and (orientation: portrait){
+  /* ① 底栏收紧一行半：手机上不再两行占 118px */
+  body.touch #bottomBar{
+    left:8px; right:8px;
+    bottom:calc(6px + env(safe-area-inset-bottom,0px));
+    padding:6px 8px; gap:5px;
+    flex-direction:column; align-items:stretch;
+  }
+  body.touch #bottomBar .gear{ flex-wrap:nowrap; gap:4px; overflow:hidden; }
+  body.touch #bottomBar .gear-item{ padding:4px 6px; min-width:0; }
+  body.touch #bottomBar .gear-item span{ font-size:9.5px; max-width:26vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  body.touch #bottomBar .btns{ display:flex; gap:4px; }
+  body.touch #bottomBar .btn{ flex:1 1 0; min-height:36px; padding:8px 2px; font-size:10.5px; letter-spacing:.06em; text-align:center; }
+
+  /* ② 拇指排：左摇杆 / 右主键，同一条水平线上，抬高到底栏之上 */
+  body.touch #stick{
+    left:12px;
+    bottom:calc(var(--barh, 99px) + 23px + env(safe-area-inset-bottom,0px));
+    width:106px; height:106px;
+    border-width:1px;
+  }
+  body.touch #stickKnob{ width:46px; height:46px; margin:-23px 0 0 -23px; }
+  body.touch #btnTouchAct{
+    right:12px;
+    bottom:calc(var(--barh, 99px) + 23px + env(safe-area-inset-bottom,0px));
+    width:100px; height:100px;
+  }
+  body.touch #btnTouchAct b{ font-size:18px; letter-spacing:.14em; }
+  body.touch #btnTouchAct .tact-sub{ font-size:9px; letter-spacing:.14em; }
+
+  /* ③ "跑"键挪到摇杆正上方，右手拇指够得到、又不跟摇杆抢同一个点 */
+  body.touch #btnRun{
+    left:16px;
+    bottom:calc(var(--barh, 99px) + 139px + env(safe-area-inset-bottom,0px));
+    width:58px; height:58px;
+    font-size:12px;
+  }
+
+  /* ④ 门键（进店 / 鱼市 / 打捞站）贴在主键上方，向上堆 */
+  body.touch #touchDoors{
+    right:12px;
+    bottom:calc(var(--barh, 99px) + 133px + env(safe-area-inset-bottom,0px));
+    gap:7px;
+  }
+  body.touch #touchDoors .door-btn.show{ min-height:44px; padding:0 16px; font-size:12.5px; }
+
+  /* ⑤ 情境键（取消钓鱼 / 拿起来看）压在最上层左侧，横着排，不压摇杆也不压"跑" */
+  body.touch:not(.st-hooked) #actBar{
+    left:12px; right:auto; justify-content:flex-start;
+    bottom:calc(var(--barh, 99px) + 207px + env(safe-area-inset-bottom,0px));
+    gap:8px;
+  }
+  body.touch .act-btn{ min-height:42px; padding:10px 14px; font-size:12px; letter-spacing:.1em; }
+
+  /* ⑥ 搏鱼面板 / 蓄力条：夹在拇指排和功能列之间，绝不压摇杆 */
+  body.touch #fightPanel{
+    left:10px; right:10px; width:auto;
+    bottom:calc(var(--barh, 99px) + 163px + env(safe-area-inset-bottom,0px));
+    padding:12px 14px;
+  }
+  body.touch #powerWrap{
+    width:min(86vw,360px);
+    bottom:calc(var(--barh, 99px) + 163px + env(safe-area-inset-bottom,0px));
+  }
+  /* 正在抛竿 / 咬钩 / 搏鱼时不显示"跑"键：这会儿用不上，还挡蓄力条 */
+  body.touch.st-charging #btnRun,
+  body.touch.st-bite #btnRun,
+  body.touch.st-hooked #btnRun{ display:none !important; }
+
+  /* ⑦ 顶部：咬钩 / 抛竿提示贴 HUD 下沿，不挡准星 */
+  body.touch #castHint{
+    top:calc(78px + env(safe-area-inset-top,0px));
+    font-size:11.5px; padding:7px 13px; letter-spacing:.08em;
+  }
+  body.touch #strikeHint{ top:44%; }
+  body.touch #holdHud{ top:calc(64px + env(safe-area-inset-top,0px)); }
+}
+
+/* 竖屏小屏（iPhone SE 这类 320–375 宽）：键再小一号，但触摸点不小于 44px */
+@media (max-width: 380px) and (orientation: portrait){
+  body.touch #stick{ width:96px; height:96px; bottom:calc(var(--barh, 99px) + 17px + env(safe-area-inset-bottom,0px)); }
+  body.touch #stickKnob{ width:42px; height:42px; margin:-21px 0 0 -21px; }
+  body.touch #btnTouchAct{ width:92px; height:92px; bottom:calc(var(--barh, 99px) + 17px + env(safe-area-inset-bottom,0px)); }
+  body.touch #btnRun{ width:52px; height:52px; left:14px; bottom:calc(var(--barh, 99px) + 123px + env(safe-area-inset-bottom,0px)); }
+  body.touch #touchDoors{ bottom:calc(var(--barh, 99px) + 117px + env(safe-area-inset-bottom,0px)); }
+  body.touch:not(.st-hooked) #actBar{ bottom:calc(var(--barh, 99px) + 185px + env(safe-area-inset-bottom,0px)); }
+  body.touch #fightPanel, body.touch #powerWrap{ bottom:calc(var(--barh, 99px) + 141px + env(safe-area-inset-bottom,0px)); }
+}
+
+/* 手机横握：底栏挤成一行（原来 6 个按钮 + 2 件装备换行到 95px 高，
+   把摇杆和主键的下半截整个盖住，走位实际上按不到）。高度交给 --barh 上报。 */
+@media (max-height: 520px) and (orientation: landscape){
+  body.touch #bottomBar{
+    left:8px; right:8px;
+    bottom:calc(6px + env(safe-area-inset-bottom,0px));
+    flex-direction:row; flex-wrap:nowrap; align-items:center;
+    gap:5px; padding:6px 8px;
+  }
+  body.touch #bottomBar .gear{ flex:0 0 auto; flex-wrap:nowrap; gap:4px; }
+  body.touch #bottomBar .gear-item{ padding:4px 6px; }
+  body.touch #bottomBar .gear-item span{ font-size:9.5px; max-width:14vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  body.touch #bottomBar .btns{ flex:1 1 auto; min-width:0; display:flex; gap:4px; }
+  body.touch #bottomBar .btn{ flex:1 1 0; min-width:0; min-height:34px; padding:8px 2px; font-size:10px; letter-spacing:.02em; }
+  body.touch #stick,
+  body.touch #btnTouchAct{ bottom:calc(var(--barh, 52px) + 14px + env(safe-area-inset-bottom,0px)); }
+  body.touch #btnRun{
+    left:calc(env(safe-area-inset-left,0px) + 110px);
+    bottom:calc(var(--barh, 52px) + 24px + env(safe-area-inset-bottom,0px));
+  }
+  body.touch #touchDoors{ bottom:calc(var(--barh, 52px) + 100px + env(safe-area-inset-bottom,0px)); }
+  body.touch #actBar{ bottom:calc(var(--barh, 52px) + 114px + env(safe-area-inset-bottom,0px)); }
+  body.touch #fightPanel,
+  body.touch #powerWrap{ bottom:calc(var(--barh, 52px) + 14px + env(safe-area-inset-bottom,0px)); }
+}

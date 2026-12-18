@@ -5,7 +5,7 @@
   var U = WF.util;
   var main = WF.main = {};
   /* 版本口径：index.html 顶上的内联脚本会用这个值判断"是不是拿到了旧页面" */
-  main.build = 'b27';
+  main.build = 'b28';
   var paused = false;
   var clock = null, running = false;
   var canvas = null;
@@ -30,7 +30,9 @@
     WF.audio.init();
     WF.audio.setVolume(st.volume !== undefined ? st.volume : 0.7);
     renderScale = st.scale || 1;
-    if (WF.isTouch) renderScale = Math.min(renderScale, 0.85);
+    /* 触屏不再偷偷降到 0.85：手机上真正生效的一直是 1.5（旧代码在 resize 里把它覆盖了），
+       现在降到 0.85 只会让画面发虚，所以保持和以前一样的清晰度 */
+    if (WF.isTouch && renderScale > 1) renderScale = 1;
     main.applyRenderScale();
 
     bindInput();
@@ -139,11 +141,60 @@
       surfaceErr((r && (r.message || r)) || '异步异常');
     });
 
-    window.addEventListener('resize', function () {
-      WF.world.resize();
+    /* 手机上地址栏收放 / 软键盘弹出会连发几十个 resize，
+       以前每个都整轮重排（渲染目标重建两遍），画面就一下一下地闪。
+       现在合并成"一帧一次"，触屏再等 90ms 稳定后才真正重排。 */
+    var resizeQueued = false, resizeForce = false, resizeTimer = 0;
+    /* 底栏有多高由内容决定（手机上一行装备 + 一行按钮），
+       把实测高度写进 --barh，摇杆/主键/情境键全部按它往上让，
+       这样换机型、换字体、横竖屏都不用再猜像素 */
+    function syncBarH() {
+      var bar = document.getElementById('bottomBar');
+      if (!bar) return;
+      var h = Math.round(bar.offsetHeight || 0);
+      if (h > 0) document.documentElement.style.setProperty('--barh', h + 'px');
+    }
+    main.syncBarH = syncBarH;
+    function flushResize() {
+      resizeQueued = false;
+      resizeTimer = 0;
+      try { WF.world.resize(resizeForce); } catch (e) { console.warn(e); }
+      resizeForce = false;
       if (WF.shop && WF.shop.resize) WF.shop.resize();
-      main.applyRenderScale();
+      try { if (WF.salvage && WF.salvage.syncHint) WF.salvage.syncHint(); } catch (e) { }
+      syncBarH();
+    }
+    function onResize(force) {
+      if (force) resizeForce = true;
+      if (resizeQueued) return;
+      resizeQueued = true;
+      requestAnimationFrame(function () {
+        if (!resizeQueued) return;
+        clearTimeout(resizeTimer);
+        /* 触屏等手指/地址栏停下来；桌面立刻处理 */
+        resizeTimer = setTimeout(flushResize, WF.isTouch ? 90 : 0);
+      });
+    }
+    window.addEventListener('resize', function () { onResize(false); });
+    window.addEventListener('orientationchange', function () {
+      /* 转屏是"真换尺寸"，等系统把宽高定下来再排一次 */
+      setTimeout(function () { onResize(true); }, 220);
+      setTimeout(function () { onResize(true); }, 620);
     });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', function () {
+        /* 只有可视区宽度或高度真的变了才算换尺寸，键盘弹起这类不动画面 */
+        onResize(false);
+      });
+    }
+    /* 底栏高度一变（换区域名长度、装备名换行、竖屏两行）就更新 --barh */
+    (function () {
+      var bar = document.getElementById('bottomBar');
+      if (bar && window.ResizeObserver) {
+        try { new ResizeObserver(syncBarH).observe(bar); } catch (e) { }
+      }
+      syncBarH();
+    })();
 
     running = true;
     clock = new THREE.Clock();
@@ -151,12 +202,10 @@
   };
 
   main.applyRenderScale = function () {
-    var base = Math.min(window.devicePixelRatio || 1, 1.5);
-    WF.world.renderer.setPixelRatio(base * renderScale);
-    WF.world.renderer.setSize(window.innerWidth, window.innerHeight, false);
-    WF.world.camera.aspect = window.innerWidth / window.innerHeight;
-    WF.world.camera.updateProjectionMatrix();
-    WF.world.resize();
+    /* 画质档位只在这里落一次：world.resize 负责按 pixelRatioK 算设备像素，
+       两处都写 dpr 会让同一次 resize 重建两遍渲染目标 */
+    WF.world.pixelRatioK = renderScale;
+    WF.world.resize(true);
   };
 
   main.setRenderScale = function (s) {

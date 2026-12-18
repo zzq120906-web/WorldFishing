@@ -989,11 +989,27 @@
     W.scene.fog = on ? new THREE.FogExp2(0x0b3340, 0.055) : W._fogHome;
   };
 
-  W.resize = function () {
-    var w = window.innerWidth, h = window.innerHeight;
-    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  /* 渲染比例：由 main.applyRenderScale 统一设定，这里不再自己算 dpr，
+     否则两处各写一次，手机上一次 resize 会连做两遍全量重分配（画面闪一下）。 */
+  W.pixelRatioK = 1;
+  W._sizeKey = '';
+  W.resize = function (force) {
+    var w = window.innerWidth | 0, h = window.innerHeight | 0;
+    if (w < 2 || h < 2) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5) * (W.pixelRatioK || 1);
+    /* 尺寸没变就别碰渲染目标：重建 RT 的那一帧会黑一下，看着就是"闪" */
+    var key = w + 'x' + h + '@' + dpr.toFixed(3);
+    if (!force && key === W._sizeKey) return;
+    W._sizeKey = key;
     W.renderer.setPixelRatio(dpr);
     W.renderer.setSize(w, h, false);
+    /* 手机上地址栏收放时 100dvh 会逐帧变化，canvas 被反复拉伸；
+       这里把 CSS 尺寸钉成像素，只有真正换尺寸时才改一次 */
+    if (WF.isTouch) {
+      var cs = W.renderer.domElement.style;
+      cs.width = w + 'px';
+      cs.height = h + 'px';
+    }
     var aspect = w / h;
     W.camera.aspect = aspect;
     /* 竖屏 / 方屏：加大竖直 fov，并把鱼竿往里收，保证鱼竿和浮漂都在画面里 */
