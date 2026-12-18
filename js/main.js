@@ -4,12 +4,18 @@
 (function () {
   var U = WF.util;
   var main = WF.main = {};
+  /* 版本口径：index.html 顶上的内联脚本会用这个值判断"是不是拿到了旧页面" */
+  main.build = 'b21';
   var paused = false;
   var clock = null, running = false;
   var canvas = null;
   var travelLock = false;
   var travelGuard = 0;
   var renderScale = 1;
+  /* 进钓场这件事不能再"一次点击决定生死"：
+     页面一打开就在后台把舟山铺出来，开场图只是盖在上面的一层帘子。
+     这样点按钮只会撤帘子，撤帘子不会失败。 */
+  var worldReady = false, warmupStarted = false, wantEnter = false;
 
   main.init = function () {
     canvas = document.getElementById('game');
@@ -31,23 +37,23 @@
     applyTouchCopy();
 
     var started = false;
+    var btnStart = document.getElementById('btnStart');
+
+    function setBtn(txt) {
+      if (!btnStart) return;
+      btnStart.textContent = txt;
+    }
+
+    /* 真正的"开局"：只撤帘子、开声音、锁光标。世界早就在下面等着了。 */
     function enterLake() {
       if (started) return;
+      if (!worldReady) { wantEnter = true; setBtn('海面还在铺…'); return; }
       started = true;
-      /* 先把开场收起来：音效/环境声是最容易在手机上报错的一环，
-         它挂了也不能让"进入钓场"整个失效（点了没反应就是这么来的） */
       try { WF.ui.hide('intro'); } catch (e) { }
       try {
         WF.audio.resume();
         WF.audio.startAmbient(WF.REGION_BY_ID.zhoushan);
       } catch (e) { console.warn('音频不可用，静音继续', e); }
-      try {
-        main.travelTo('zhoushan');
-      } catch (e) {
-        console.error(e);
-        WF.ui.toast('进入钓场失败：' + (e && e.message ? e.message : e), 4000);
-        WF.ui.loading(false);
-      }
       /* 进入钓场就试着锁鼠标：锁定后视角能无限转，不受屏幕边界限制 */
       setTimeout(function () { tryLockLook(); }, 700);
       setTimeout(function () {
@@ -56,6 +62,38 @@
           ? '咬钩时轻点画面就能提竿，不用找按键'
           : '按住左键蓄力 · 移动鼠标转头 · 右键拖动也行 · Esc 解锁光标', WF.isTouch ? 3200 : 4200);
       }, 1800);
+    }
+
+    /* 后台预热：页面加载完就把第一片钓场铺出来，玩家点的按钮只负责开场 */
+    function beginWarmup() {
+      if (warmupStarted) return;
+      warmupStarted = true;
+      if (WF.world.region && !travelLock) { worldReady = true; return; }
+      setBtn('正在铺开海面…');
+      try { main.travelTo('zhoushan'); } catch (e) {
+        console.error(e);
+        setBtn('进入钓场');
+        WF.ui.toast('海面没铺开：' + (e && e.message ? e.message : e), 5000);
+        return;
+      }
+      var tries = 0;
+      var iv = setInterval(function () {
+        tries++;
+        var ok = !!(WF.world.region && WF.world.region.id) && !travelLock;
+        if (!ok && tries < 120) return;
+        clearInterval(iv);
+        if (ok) {
+          worldReady = true;
+          setBtn('进入钓场');
+          var hint = document.querySelector('#intro .hint');
+          if (hint) hint.textContent = '海面已经就绪 · 点这里开始';
+          if (wantEnter) enterLake();
+        } else {
+          setBtn('进入钓场');
+          WF.ui.toast('加载超时，点一下重试', 5000);
+          warmupStarted = false;
+        }
+      }, 250);
     }
 
     document.getElementById('btnStart').onclick = enterLake;
@@ -69,6 +107,37 @@
         enterLake();
       });
     }
+    /* 最后一道保险：任何东西都不能把这次点击吃掉 */
+    document.addEventListener('click', function (e) {
+      if (started) return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (!t.closest('#btnStart') && !t.closest('#intro') && !t.closest('#loading')) return;
+      enterLake();
+    }, true);
+
+    setTimeout(beginWarmup, 80);
+    /* 帘子一直没撤（比如手机上没点）也该把进度显示出来 */
+    setTimeout(function () { if (!started) WF.ui.loading(false); }, 60000);
+
+    /* 白屏/无反应最怕"什么都不说"：把最多两条运行期异常直接贴到屏幕上，
+       玩家截图给我就能定位，不用再猜。 */
+    var shown = 0;
+    function surfaceErr(msg) {
+      if (shown >= 2) return;
+      shown++;
+      try {
+        if (WF.ui && WF.ui.toast) WF.ui.toast('出错了：' + msg, 6000);
+        console.error('[WF]', msg);
+      } catch (e) { }
+    }
+    window.addEventListener('error', function (e) {
+      surfaceErr((e && e.message) || '脚本异常');
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e && e.reason;
+      surfaceErr((r && (r.message || r)) || '异步异常');
+    });
 
     window.addEventListener('resize', function () {
       WF.world.resize();

@@ -11,6 +11,25 @@
 <link rel="apple-touch-icon" href="favicon.svg">
 <link rel="stylesheet" href="css/style.css?v=34">
 <link rel="stylesheet" href="css/theme.css?v=38">
+<script>
+/* GitHub Pages 会把 index.html 缓存十分钟。玩家拿着旧页面点"进入钓场"，
+   跑的还是旧脚本，表现就是"点了没反应"。这里对一次版本号，
+   对不上就自动带新参数重载一次（每次版本只重载一次，不会循环）。 */
+(function () {
+  var V = 'b21';
+  window.WF_EXPECT = V;
+  window.addEventListener('load', function () {
+    try {
+      var got = (window.WF && WF.main && WF.main.build) || '';
+      if (got === V) return;
+      var key = 'wf_reload_' + V;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, '1');
+      location.replace(location.pathname + '?b=' + V + '-' + Date.now() + location.hash);
+    } catch (e) { }
+  });
+})();
+</script>
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -405,6 +424,6 @@
 <script src="js/game/dive.js?v=3"></script>
 <script src="js/game/shop.js?v=8"></script>
 <script src="js/game/net.js?v=1"></script>
-<script src="js/main.js?v=26"></script>
+<script src="js/main.js?v=27"></script>
 </body>
 </html>
