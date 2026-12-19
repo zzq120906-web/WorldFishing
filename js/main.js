@@ -5,7 +5,7 @@
   var U = WF.util;
   var main = WF.main = {};
   /* 版本口径：index.html 顶上的内联脚本会用这个值判断"是不是拿到了旧页面" */
-  main.build = 'b28';
+  main.build = 'b29';
   var paused = false;
   var clock = null, running = false;
   var canvas = null;
@@ -153,8 +153,31 @@
       if (!bar) return;
       var h = Math.round(bar.offsetHeight || 0);
       if (h > 0) document.documentElement.style.setProperty('--barh', h + 'px');
+      fixTouchLayout();
     }
     main.syncBarH = syncBarH;
+    /* 键位兜底：CSS 已经把"跑"键挂在摇杆正上方（--stk-* 变量），
+       但真机上还有分屏、系统字体放大、刘海屏安全区算歪这些情况。
+       这里量一次真实矩形，只要跟摇杆沾上就把跑键挪到摇杆上沿之上。 */
+    function fixTouchLayout() {
+      if (!WF.isTouch || !document.body.classList.contains('touch')) return;
+      var run = document.getElementById('btnRun');
+      var st = document.getElementById('stick');
+      var hud = document.getElementById('hud');
+      if (!run || !st || !hud) return;
+      /* 先清掉上一轮写的内联值，量到的才是 CSS 给的原始位置 */
+      if (run.style.left || run.style.bottom) { run.style.left = ''; run.style.bottom = ''; }
+      if (!st.offsetWidth || !run.offsetWidth) return;
+      var r = run.getBoundingClientRect(), s = st.getBoundingClientRect();
+      var pad = 6;
+      var hit = r.right > s.left - pad && r.left < s.right + pad &&
+        r.bottom > s.top - pad && r.top < s.bottom + pad;
+      if (!hit) return;
+      var hb = hud.getBoundingClientRect();
+      run.style.left = Math.round(s.left - hb.left) + 'px';
+      run.style.bottom = Math.round(hb.bottom - s.top + 12) + 'px';
+    }
+    main.fixTouchLayout = fixTouchLayout;
     function flushResize() {
       resizeQueued = false;
       resizeTimer = 0;
@@ -838,10 +861,13 @@
   }
 
   /* ---------------- 循环 ---------------- */
+  var layoutTick = 0;
   function loop() {
     requestAnimationFrame(loop);
     if (!running) return;
     var dt = Math.min(0.05, clock.getDelta());
+    /* 触屏键位每隔一秒复核一次（进区域、开面板、转屏后都可能被重新排版） */
+    if (WF.isTouch && (++layoutTick % 60) === 0) { try { fixTouchLayout(); } catch (e) { } }
     if (!WF.world.ready || !WF.world.region) return;
     syncUiState();
 

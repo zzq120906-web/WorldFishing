@@ -2280,3 +2280,84 @@ body.ui-busy #btnRun, body.holding #btnRun{ display:none; }
   body.touch #fightPanel,
   body.touch #powerWrap{ bottom:calc(var(--barh, 52px) + 14px + env(safe-area-inset-bottom,0px)); }
 }
+
+/* ============================================================
+   第 29 轮 · 跑键不再和摇杆抢同一个点（横屏 / 平板通用）
+   ------------------------------------------------------------
+   现场：平板横握（1024×768）和手机横握上，"跑"键是按固定像素
+   贴在左下（left 108 / bottom 96），而摇杆本身随断点变宽变高，
+   两者就叠在一起 —— 手指按跑键其实是按在摇杆上。
+   现在把摇杆的尺寸/位置提成 CSS 变量，"跑"键永远挂在摇杆正上方：
+     left   = 摇杆 left
+     bottom = 摇杆 bottom + 摇杆高度 + 12
+   换机型只改变量，不再各写一套像素。
+   ============================================================ */
+body.touch{
+  --stk-l: 20px;
+  --stk-w: 124px;
+  --act-w: 96px;
+  --run-w: 62px;
+  --stk-b: calc(env(safe-area-inset-bottom,0px) + 112px);
+}
+@media (max-width: 560px) and (orientation: portrait){
+  body.touch{
+    --stk-l: 12px; --stk-w: 106px; --act-w: 100px; --run-w: 58px;
+    --stk-b: calc(var(--barh, 99px) + 23px + env(safe-area-inset-bottom,0px));
+  }
+}
+@media (max-width: 380px) and (orientation: portrait){
+  body.touch{
+    --stk-l: 12px; --stk-w: 96px; --act-w: 92px; --run-w: 52px;
+    --stk-b: calc(var(--barh, 99px) + 17px + env(safe-area-inset-bottom,0px));
+  }
+}
+@media (max-height: 520px) and (orientation: landscape){
+  body.touch{
+    --stk-l: 12px; --stk-w: 92px; --act-w: 86px; --run-w: 54px;
+    --stk-b: calc(var(--barh, 52px) + 14px + env(safe-area-inset-bottom,0px));
+  }
+}
+
+body.touch #stick{
+  left: var(--stk-l);
+  bottom: var(--stk-b);
+  width: var(--stk-w);
+  height: var(--stk-w);
+}
+body.touch #stickKnob{
+  width: calc(var(--stk-w) * 0.44);
+  height: calc(var(--stk-w) * 0.44);
+  margin: calc(var(--stk-w) * -0.22) 0 0 calc(var(--stk-w) * -0.22);
+}
+body.touch #btnTouchAct{
+  right: calc(12px + env(safe-area-inset-right,0px));
+  bottom: var(--stk-b);
+  width: var(--act-w);
+  height: var(--act-w);
+}
+/* 跑：摇杆正上方，同一左边界，12px 间距，任何屏幕都不会压在摇杆上 */
+body.touch #btnRun{
+  position: absolute;
+  left: var(--stk-l);
+  bottom: calc(var(--stk-b) + var(--stk-w) + 12px);
+  width: var(--run-w);
+  height: var(--run-w);
+  font-size: 12px;
+  pointer-events: auto;   /* #hud 是 pointer-events:none，这里必须自己收回来，否则跑键点不到 */
+}
+/* 情境键压在跑键上面，别压手指 */
+body.touch:not(.st-hooked) #actBar{
+  left: var(--stk-l);
+  right: auto;
+  justify-content: flex-start;
+  bottom: calc(var(--stk-b) + var(--stk-w) + var(--run-w) + 22px);
+}
+/* 横握矮屏没有纵向空间，情境键改到摇杆右侧的空白处，跟大家同一行 */
+@media (max-height: 520px) and (orientation: landscape){
+  body.touch:not(.st-hooked) #actBar{
+    left: calc(var(--stk-l) + var(--stk-w) + 14px);
+    right: auto;
+    justify-content: flex-start;
+    bottom: var(--stk-b);
+  }
+}
